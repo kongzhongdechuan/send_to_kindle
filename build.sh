@@ -1,15 +1,17 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+./prepare-converter.sh
 if [[ ${1:-} == test ]]; then
-    ./swift-build.sh Sources/Library.swift Sources/Server.swift Tests/Transfers.swift -o .build/Transfers
+    ./swift-build.sh Sources/Library.swift Sources/Server.swift Sources/EPUB.swift Sources/EPUBRepair.swift Tests/Transfers.swift -o .build/Transfers
     exec .build/Transfers
 fi
 app=KindleShelf.app
-./swift-build.sh -O Sources/*.swift -o .build/KindleShelf
-mkdir -p "$app/Contents/MacOS"
+./swift-build.sh -Osize Sources/*.swift -o .build/KindleShelf
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Epub3-Kindle"
 cp Info.plist "$app/Contents/"
-cp .build/KindleShelf "$app/Contents/MacOS/"
+cp .build/KindleShelf .build/converter/epub3-kindle "$app/Contents/MacOS/"
+cp .build/converter/{LICENSE,THIRDPARTY_LICENSES.md} "$app/Contents/Resources/Epub3-Kindle/"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 echo "Built $PWD/$app"

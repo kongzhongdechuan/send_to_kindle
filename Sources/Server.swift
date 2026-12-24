@@ -14,6 +14,8 @@ final class BookServer {
     private var clients: [ObjectIdentifier: Transfer] = [:]
 
     func start(address: String, port: UInt16 = 6789, books: [Book], report: @escaping (Event) -> Void) {
+        // Raw EPUB files are inputs only, even when conversion fails.
+        let books = books.filter { $0.format == "azw3" || $0.format == "mobi" }
         queue.async {
             self.close()
             do {

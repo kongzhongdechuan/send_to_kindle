@@ -21,6 +21,9 @@ struct ShelfView: View {
     @State private var addresses = localAddresses()
     @State private var address = ""
     @State private var server: BookServer?
+    @State private var session: EPUBSession?
+    @State private var preparation: Task<Void, Never>?
+    @State private var failures: [UUID: String] = [:]
     @State private var link = ""
     @State private var note = ""
     @State private var targeted = false
@@ -51,7 +54,7 @@ struct ShelfView: View {
                         Image(systemName: "tray.and.arrow.down")
                             .font(.system(size: 38, weight: .light)).foregroundStyle(accent)
                         Text("拖入电子书").font(.headline)
-                        Text("支持 AZW3 和 MOBI，可一次添加多本")
+                        Text("AZW3、MOBI 直接传输，EPUB 自动转为 AZW3")
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,18 +64,24 @@ struct ShelfView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(books) { book in
                                 HStack(spacing: 12) {
-                                    Text(book.format.uppercased())
+                                    Text(book.format == "epub" ? "EPUB → AZW3" : book.format.uppercased())
                                         .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .frame(width: 54, height: 32)
+                                        .frame(width: book.format == "epub" ? 96 : 54, height: 32)
                                         .foregroundStyle(accent)
                                         .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 7))
-                                    Text(verbatim: book.title).font(.body.weight(.medium))
-                                        .lineLimit(1).truncationMode(.middle).help(book.url.path)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(verbatim: book.title).font(.body.weight(.medium))
+                                            .lineLimit(1).truncationMode(.middle).help(book.url.path)
+                                        if let message = failures[book.id] {
+                                            Text(message).font(.caption).foregroundStyle(.red)
+                                        }
+                                    }
                                     Spacer()
                                     Text(book.displaySize).foregroundStyle(.secondary)
                                     if !sharing {
                                         Button {
                                             books.removeAll { $0.id == book.id }
+                                            failures[book.id] = nil
                                             note = ""
                                         } label: { Image(systemName: "xmark.circle.fill") }
                                         .buttonStyle(.plain).foregroundStyle(.secondary)
@@ -102,6 +111,7 @@ struct ShelfView: View {
         }
         .padding(24).padding(.top, 10)
         .onDisappear { stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in stop() }
     }
 
     private var controls: some View {
@@ -109,7 +119,7 @@ struct ShelfView: View {
             HStack {
                 if sharing {
                     Circle().fill(link.isEmpty ? Color.orange : accent).frame(width: 9, height: 9)
-                    Text(verbatim: link.isEmpty ? "正在启动共享…" : link)
+                    Text(verbatim: preparation != nil ? "正在转换 EPUB…" : (link.isEmpty ? "正在启动共享…" : link))
                         .font(.system(size: 19, weight: .semibold, design: .monospaced))
                         .textSelection(.enabled)
                 } else if addresses.count > 1 {
@@ -120,13 +130,14 @@ struct ShelfView: View {
                     Label("局域网共享", systemImage: "wifi").font(.headline)
                 }
                 Spacer()
-                Button(sharing ? "停止共享" : "开始共享") {
+                Button(preparation != nil ? "取消转换" : (sharing ? "停止共享" : "开始共享")) {
                     if sharing { stop() } else { start() }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .tint(sharing ? .red : accent).disabled(books.isEmpty)
             }
-            Text(sharing ? "在 Kindle 浏览器打开上方地址，点击下载。传完后请停止共享。"
+            Text(preparation != nil ? "在本机转换，保留 EPUB 原文件。停止共享后会清理临时副本。"
+                         : sharing ? "在 Kindle 浏览器打开上方地址，点击下载。传完后请停止共享。"
                          : "请让 Kindle 和 Mac 连接同一 Wi-Fi。共享期间，同一网络内的其他人也能下载所选书籍。")
                 .foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         }
@@ -136,8 +147,8 @@ struct ShelfView: View {
 
     private func pick() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = ["azw3", "mobi"].compactMap { UTType(filenameExtension: $0) }
-        panel.message = "选择 AZW3 或 MOBI 电子书"
+        panel.allowedContentTypes = Book.formats.compactMap { UTType(filenameExtension: $0) }
+        panel.message = "选择 AZW3、MOBI 或 EPUB 电子书"
         panel.allowsMultipleSelection = true
         panel.prompt = "添加"
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
@@ -152,7 +163,7 @@ struct ShelfView: View {
             guard let book = Book(url) else { skipped += 1; continue }
             if !books.contains(where: { $0.url == book.url }) { books.append(book) }
         }
-        note = skipped == 0 ? "" : "已跳过 \(skipped) 个文件。请添加非空、可读取的 AZW3 或 MOBI 文件。"
+        note = skipped == 0 ? "" : "已跳过 \(skipped) 个文件。请添加非空、可读取的 AZW3、MOBI 或 EPUB 文件。"
     }
 
     private func start() {
@@ -165,6 +176,41 @@ struct ShelfView: View {
         let active = BookServer()
         server = active
         note = ""
+        failures.removeAll()
+        let count = books.filter { $0.format == "epub" }.count
+        guard count > 0 else { return listen(active, books: books) }
+        let work = EPUBSession()
+        session = work
+        preparation = Task { @MainActor in
+            var ready: [Book] = []
+            var index = 0
+            for book in books {
+                guard book.format == "epub" else { ready.append(book); continue }
+                index += 1
+                note = "正在转换 \(index)/\(count) · \(book.title)"
+                do {
+                    ready.append(try await work.convert(book))
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard server === active else { return }
+                    failures[book.id] = (error as? EPUBSession.Failure ?? .invalid).rawValue
+                }
+            }
+            guard server === active, !Task.isCancelled else { return }
+            preparation = nil
+            guard !ready.isEmpty else {
+                stop()
+                note = "没有可共享的文件，请检查上方提示。"
+                return
+            }
+            note = failures.isEmpty ? "已将 \(count) 本 EPUB 转为 AZW3。"
+                                    : "已跳过 \(failures.count) 本转换失败的 EPUB，其余 \(ready.count) 本可下载。"
+            listen(active, books: ready)
+        }
+    }
+
+    private func listen(_ active: BookServer, books: [Book]) {
         active.start(address: address, books: books) { [weak active] event in
             DispatchQueue.main.async {
                 guard let active, server === active else { return }
@@ -180,8 +226,12 @@ struct ShelfView: View {
     }
 
     private func stop() {
+        preparation?.cancel()
+        preparation = nil
         server?.stop()
         server = nil
+        session?.close()
+        session = nil
         link = ""
         note = ""
     }

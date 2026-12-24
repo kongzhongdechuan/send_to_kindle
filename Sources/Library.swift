@@ -1,12 +1,14 @@
 import Foundation
 
 struct Book: Identifiable {
+    static let formats = ["azw3", "mobi", "epub"]
     let id = UUID()
     let url: URL
     let size: Int64
     let inode: UInt64
 
-    var title: String { url.deletingPathExtension().lastPathComponent }
+    var epubTitle: String?
+    var title: String { epubTitle ?? url.deletingPathExtension().lastPathComponent }
     var format: String { url.pathExtension.lowercased() }
     var displaySize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
@@ -19,7 +21,7 @@ struct Book: Identifiable {
     }
 
     init?(_ url: URL) {
-        guard url.isFileURL, ["azw3", "mobi"].contains(url.pathExtension.lowercased()),
+        guard url.isFileURL, Self.formats.contains(url.pathExtension.lowercased()),
               let info = try? FileManager.default.attributesOfItem(atPath: url.path),
               info[.type] as? FileAttributeType == .typeRegular,
               let length = info[.size] as? NSNumber, length.int64Value > 0,
@@ -46,10 +48,10 @@ func libraryPage(_ books: [Book]) -> Data {
         let title = book.title.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
-        let label = book.format.uppercased()
+        let label = book.epubTitle == nil ? book.format.uppercased() + " 原书" : "AZW3（由 EPUB 转换）"
         return """
         <div><b>\(title)</b>
-        <a href="\(book.path)">下载 \(label) 原书 · \(book.displaySize)</a></div>
+        <a href="\(book.path)">下载 \(label) · \(book.displaySize)</a></div>
         """
     }.joined(separator: "\n")
     // Older Kindle browsers can use this page with scripts and images disabled.

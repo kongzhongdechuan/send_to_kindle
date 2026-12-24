@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p .build
-flags=(-explicit-module-build -target "$(uname -m)-apple-macosx14.0" -module-cache-path .build/ModuleCache)
+flags=(-I Sources/CArchive -explicit-module-build -target "$(uname -m)-apple-macosx14.0" -module-cache-path .build/ModuleCache)
 # Some Command Line Tools upgrades leave a duplicate SwiftBridging module.
 # Hide the legacy declaration only during this compilation.
 inc="$(dirname "$(xcrun --find swiftc)")/../include/swift"
