@@ -1,12 +1,31 @@
 import Foundation
 import Network
 
+/// Each GET is independent, including simultaneous downloads of the same book.
+struct TransferProgress: Identifiable {
+    let id = UUID()
+    let book: Book
+    var sent: Int64 = 0
+    var finished = false
+
+    var fraction: Double { Double(sent) / Double(book.size) }
+    var percent: Int { sent == book.size ? 100 : min(99, Int(fraction * 100)) }
+    var sizes: String {
+        let amount = sent == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: sent, countStyle: .file)
+        return "\(amount) / \(book.displaySize)"
+    }
+    var result: String {
+        sent == book.size ? "已发送《\(book.title)》100%，请在 Kindle 书库确认。"
+                          : "《\(book.title)》传输中断（\(percent)%），请重新点击下载。"
+    }
+}
+
 /// All mutable server and transfer state lives on one serial queue.
 final class BookServer {
     enum Event {
         case ready(String)
         case failed(String)
-        case sent(String)
+        case transfer(TransferProgress)
     }
 
     private let queue = DispatchQueue(label: "local.kindleshelf.server")
@@ -15,7 +34,7 @@ final class BookServer {
 
     func start(address: String, port: UInt16 = 6789, books: [Book], report: @escaping (Event) -> Void) {
         // Raw EPUB files are inputs only, even when conversion fails.
-        let books = books.filter { $0.format == "azw3" || $0.format == "mobi" }
+        let books = books.filter { Book.transferFormats.contains($0.format) }
         queue.async {
             self.close()
             do {
@@ -45,9 +64,8 @@ final class BookServer {
                     }
                     let key = ObjectIdentifier(connection)
                     let client = Transfer(connection, host: "\(address):\(bound.rawValue)",
-                                          books: books, page: page) { [weak self] title in
+                                          books: books, page: page, report: report) { [weak self] in
                         self?.clients[key] = nil
-                        if let title { report(.sent(title)) }
                     }
                     self.clients[key] = client
                     client.start(on: self.queue)
@@ -74,18 +92,22 @@ private final class Transfer {
     private let host: String
     private let books: [Book]
     private let page: Data
-    private let completed: (String?) -> Void
+    private let report: (BookServer.Event) -> Void
+    private let completed: () -> Void
+    private var progress: TransferProgress?
+    private var nextUpdate = ContinuousClock.now
     private var buffer = Data()
     private var timer: DispatchSourceTimer?
     private var file: FileHandle?
     private var finished = false
 
     init(_ connection: NWConnection, host: String, books: [Book], page: Data,
-         completed: @escaping (String?) -> Void) {
+         report: @escaping (BookServer.Event) -> Void, completed: @escaping () -> Void) {
         self.connection = connection
         self.host = host
         self.books = books
         self.page = page
+        self.report = report
         self.completed = completed
     }
 
@@ -99,13 +121,17 @@ private final class Transfer {
         receive()
     }
 
-    func finish(_ title: String? = nil) {
+    func finish() {
         guard !finished else { return }
         finished = true
         timer?.cancel()
         try? file?.close()
         connection.cancel()
-        completed(title)
+        if var progress {
+            progress.finished = true
+            report(.transfer(progress))
+        }
+        completed()
     }
 
     private func receive() {
@@ -142,11 +168,16 @@ private final class Transfer {
         }
         guard let handle = book.openFile() else {
             return reply("410 Gone", ["Content-Type: text/plain; charset=utf-8"],
-                         Data("文件已移动或更改，请在 Mac 上重新添加。".utf8), head: head)
+                         Data("文件已移动或更改，请在发送设备上重新添加。".utf8), head: head)
         }
         file = handle
+        if !head {
+            let initial = TransferProgress(book: book)
+            progress = initial
+            report(.transfer(initial))
+        }
         send(headers("200 OK", book.headers, book.size)) { [weak self] in
-            if head { self?.finish() } else { self?.stream(book, remaining: book.size) }
+            if head { self?.finish() } else { self?.stream() }
         }
     }
 
@@ -162,11 +193,25 @@ private final class Transfer {
         send(data) { [weak self] in self?.finish() }
     }
 
-    private func stream(_ book: Book, remaining: Int64) {
-        guard remaining > 0 else { return finish(book.title) }
+    private func stream() {
+        guard var progress else { return finish() }
+        let remaining = progress.book.size - progress.sent
         guard let data = try? file?.read(upToCount: min(Int(remaining), 131072)),
               !data.isEmpty else { return finish() }
-        send(data) { [weak self] in self?.stream(book, remaining: remaining - Int64(data.count)) }
+        let count = Int64(data.count)
+        send(data) { [weak self] in
+            guard let self else { return }
+            // Count only blocks processed by the network stack, never reads or HTTP headers.
+            progress.sent += count
+            self.progress = progress
+            if progress.sent == progress.book.size { return self.finish() }
+            let now = ContinuousClock.now
+            if now >= self.nextUpdate {
+                self.report(.transfer(progress))
+                self.nextUpdate = now + .milliseconds(200)
+            }
+            self.stream()
+        }
     }
 
     private func send(_ data: Data, then next: @escaping () -> Void) {

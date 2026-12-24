@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>临时传书 · KindleShelf</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f3;color:#1d3732;font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(100% - 36px,630px);margin:clamp(32px,8vh,86px) auto}
+header,.row,.line,button,.brand{display:flex;align-items:center;gap:10px}
+header,.line{justify-content:space-between}
+.brand{font-weight:700;font-size:19px;letter-spacing:-.5px}
+.logo{width:36px;height:36px;padding:7px;color:white;background:#086b59;border-radius:11px}
+.tag{font-size:13px;color:#517068;background:#e3eee9;border-radius:20px;padding:4px 13px}
+section{background:white;box-shadow:0 12px 45px #23463609;border:1px solid #dae5df;border-radius:24px;padding:clamp(20px,5vw,36px);margin:25px 0 16px}
+h1{font-size:29px;line-height:1.35;margin:0 0 8px;letter-spacing:-.9px}
+p{margin:0 0 20px;color:#566e69;font-size:15px}
+button,input{font:inherit}button{cursor:pointer;justify-content:center;border:0;background:#066c59;color:white;border-radius:12px;font-weight:600;padding:13px 20px;width:100%;min-height:51px}
+button:hover{filter:brightness(.94)}button:disabled{opacity:.5;cursor:default}
+#drop{border:1.5px dashed #9bbdb2;border-radius:16px;background:#f4faf7;color:#126251;min-height:173px;flex-direction:column;gap:4px;margin:24px 0 14px}
+#drop.over{background:#dcf3e8;border-color:#106957}
+#drop svg{width:38px;margin:2px 0 9px}
+small,footer{font-size:13px;color:#5a726c;font-weight:400}
+#list{margin:6px 0 17px;max-height:250px;overflow:auto}
+.line{padding:10px 0;border-bottom:1px solid #edf1ef;font-size:15px}
+.line span{overflow-wrap:anywhere}button.remove{background:transparent;color:#647771;padding:5px;width:auto;min-height:32px;flex-shrink:0;font-size:13px}
+.line.shared{display:block}
+.transfer{margin-top:4px;color:#086b59;font-size:13px;font-variant-numeric:tabular-nums}
+.interrupted{color:#a23623}
+progress{display:block;accent-color:#086b59;width:100%;height:9px;margin-top:4px}
+#notice{font-size:14px;margin:10px 0;color:#935020}
+#notice:empty,[hidden]{display:none!important}
+#url{background:#f3f8f5;border:1px solid #c0d9cf;border-radius:12px;color:#135849;font:15px/1.6 ui-monospace,monospace;min-width:0;width:100%;padding:13px 10px}
+#copy{flex-shrink:0;width:auto}
+#end{color:#a23623;background:#fff1eb}
+#preview{color:#116d59;font-size:14px}
+#timer{font-variant-numeric:tabular-nums;color:#087360}
+footer{padding:0 5px}footer b{font-weight:600}
+</style></head><body><main>
+<header><div class="brand"><svg class="logo" viewBox="0 0 32 32" fill="currentColor"><path d="M2 9Q9 8 15 12V28Q9 24 2 25ZM30 9Q23 8 17 12V28Q23 24 30 25Z"/><path d="M9 4Q16 -1 23 4M13 7Q16 5 19 7" stroke="#ffe3a8" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>KindleShelf</div><span class="tag">仅本机管理</span></header>
+<section>
+<div id="choose">
+<h1>发一份临时书单</h1>
+<p>选好书，生成一个链接。对方用 iPhone 或 Kindle 浏览器打开就能下载。</p>
+<input type="file" id="files" multiple accept=".mobi,.azw3" hidden>
+<button id="drop"><svg viewBox="0 0 40 40" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 26V6m-8 8 8-8 8 8M6 23v7q0 4 4 4h20q4 0 4-4v-7"/></svg>点击选书，或把文件拖到这里<small>支持 MOBI 和 AZW3，可多选</small></button>
+</div>
+<div id="live" hidden>
+<h1>书单已开放下载</h1>
+<p>把下方链接发给对方。请保持 Mac 联网，暂时不要合盖。</p>
+<div class="row"><input id="url" readonly aria-label="公网下载链接"><button id="copy">复制链接</button></div>
+<div class="line"><span id="timer"></span><a id="preview" target="_blank" rel="noreferrer">预览下载页 ↗</a></div>
+<small>进度显示 Mac 已发往中转服务的数据量。请等对方确认收到后再停止分享。</small>
+</div>
+<div id="notice" role="status"></div>
+<div id="list"></div>
+<button id="start" disabled>生成公网链接</button>
+<button id="end" hidden>停止分享并删除临时副本</button>
+</section>
+<footer><b>分享须知</b>　链接最长有效 1 小时。任何拿到链接的人都能下载。书籍临时保存在本机，下载流量经 localhost.run 中转。仅分享你有权分发的书籍。关闭浏览器标签不会停止分享。</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let files=[],busy=false,live=false,expiry=0,poll,lastList=''
+const note=text=>$('notice').textContent=text
+function size(bytes){
+ if(bytes<1024)return bytes+' B'
+ if(bytes<1048576)return (bytes/1024).toFixed(1)+' KB'
+ return (bytes/1048576).toFixed(1)+' MB'
+}
+function progress(name,{sent,total,state}){
+ const box=document.createElement('div'),bar=document.createElement('progress')
+ const percent=Math.floor(sent*100/total)
+ const label={sending:'正在发送',sent:'已发送',interrupted:'传输中断，请重新下载'}[state]
+ box.className='transfer '+state
+ box.textContent=label+' '+percent+'% · '+size(sent)+' / '+size(total)
+ if(state==='sending'){
+  bar.max=total;bar.value=sent;bar.setAttribute('aria-label',name+' 发送进度')
+  box.append(bar)
+ }
+ return box
+}
+function render(names,transfers){
+ if(live){
+  const snapshot=JSON.stringify([names,transfers])
+  if(snapshot===lastList)return
+  lastList=snapshot
+ }else lastList=''
+ $('list').replaceChildren()
+ names.forEach((name,index)=>{
+  const row=document.createElement('div'),title=document.createElement('span')
+  row.className='line';title.textContent=name;row.append(title)
+  if(live){
+   row.classList.add('shared')
+   for(const transfer of transfers[index])row.append(progress(name,transfer))
+  }else{
+   const button=document.createElement('button')
+   button.className='remove';button.textContent='移除';button.disabled=busy
+   button.onclick=()=>{files.splice(index,1);renderFiles()}
+   row.append(button)
+  }
+  $('list').append(row)
+ })
+ $('start').disabled=busy||!files.length
+ $('drop').disabled=busy
+}
+const renderFiles=()=>render(files.map(f=>f.name))
+function add(input){
+ if(busy||live)return
+ let skipped=0
+ for(const f of input){
+  if(!/\.(mobi|azw3)$/i.test(f.name)||!f.size){skipped++;continue}
+  if(!files.some(b=>b.name===f.name&&b.size===f.size&&b.lastModified===f.lastModified))files.push(f)
+ }
+ note(skipped?'已跳过 '+skipped+' 个文件。仅支持非空的 MOBI 和 AZW3。':'')
+ renderFiles()
+}
+$('drop').onclick=()=>$('files').click()
+$('files').onchange=e=>{add(e.target.files);e.target.value=''}
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')}
+$('drop').ondragleave=()=>$('drop').classList.remove('over')
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');add(e.dataTransfer.files)}
+async function api(action,file){
+ const args=action==='status'?{}:{method:'POST',body:file||'',headers:file?{'X-Book-Name':encodeURIComponent(file.name)}:{}}
+ const r=await fetch(action,args)
+ if(!r.ok)throw Error(await r.text())
+ return r.json()
+}
+function timer(){
+ const secs=Math.max(0,Math.floor((expiry-Date.now())/1000))
+ $('timer').textContent='剩余 '+Math.floor(secs/60)+' 分 '+secs%60+' 秒'
+}
+setInterval(timer,1000)
+function update(data){
+ const changed=live&&data.url!==$('url').value
+ live=!!data.url
+ $('choose').hidden=$('start').hidden=live
+ $('live').hidden=$('end').hidden=!live
+ if($('url').value!==data.url){$('url').value=data.url;$('preview').href=data.url}
+ clearTimeout(poll)
+ if(live){
+  expiry=data.until;timer();render(data.names,data.transfers)
+  if(changed){note('公网地址已更新，请重新复制发送。');$('copy').textContent='复制链接'}
+  poll=setTimeout(refresh,1000)
+ }else{renderFiles();note(data.error||'')}
+}
+async function refresh(){
+ try{const state=await api('status');if(!busy)update(state)}
+ catch{note('无法连接本机服务，请确认启动窗口仍在运行。');if(live)poll=setTimeout(refresh,4000)}
+}
+$('start').onclick=async()=>{
+ busy=true;renderFiles();note('')
+ try{
+  await api('stop')
+  for(let i=0;i<files.length;i++){
+   $('start').textContent='正在准备书籍 '+(i+1)+' / '+files.length
+   await api('add',files[i])
+  }
+  $('start').textContent='正在连接公网…'
+  const result=await api('start');files=[];update(result)
+ }catch(e){
+  note(e.message+' 请稍后再试。')
+  await api('stop').catch(()=>{})
+ }finally{busy=false;$('start').textContent='生成公网链接';if(!live)renderFiles()}
+}
+$('copy').onclick=async()=>{
+ $('url').select()
+ try{await navigator.clipboard.writeText($('url').value);$('copy').textContent='已复制'}
+ catch{note('已选中链接，按 ⌘C 复制。')}
+}
+$('end').onclick=async()=>{
+ busy=true;$('end').disabled=true
+ try{update(await api('stop'));note('已停止分享，临时副本已删除。');$('copy').textContent='复制链接'}
+ catch{note('无法连接服务，请在启动窗口按 Control + C 停止。')}
+ finally{busy=false;$('end').disabled=false;if(live)refresh();else renderFiles()}
+}
+refresh()
+</script></body></html>

@@ -7,7 +7,7 @@ struct Tests {
         let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: dir) }
-        let payload = Data(repeating: 0xFE, count: 4013446)
+        let payload = Data(repeating: 0xFE, count: 16 * 1024 * 1024 + 137)
         let mobi = Data([0, 1, 2, 3])
         func sample(_ name: String, content: Data) throws -> URL {
             let url = dir.appendingPathComponent(name)
@@ -67,13 +67,16 @@ struct Tests {
         let fm = FileManager.default
         let server = BookServer()
         let started = DispatchSemaphore(value: 0)
-        let sent = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        var updates: [TransferProgress] = []
         var url = ""
         server.start(address: "127.0.0.1", port: 0, books: books + [source]) { event in
             switch event {
             case .ready(let base): url = base; started.signal()
             case .failed(let message): print("Server failed: \(message)"); exit(1)
-            case .sent(let name): print("Sent \(name)"); sent.signal()
+            case .transfer(let update):
+                updates.append(update)
+                if update.finished { finished.signal() }
             }
         }
         guard started.wait(timeout: .now() + 10) == .success else { print("Start timeout"); exit(1) }
@@ -100,6 +103,17 @@ struct Tests {
         precondition(links == books.map(\.path))
         precondition(html.contains("中文 测试") && html.contains("由 EPUB 转换"))
         _ = try fetch(source.path, status: 404)
+        let slow = Process()
+        slow.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        slow.arguments = ["-q", "--noproxy", "*", "--limit-rate", "64k", "--max-time", "1",
+                          "-s", "-o", "/dev/null", url + links[0]]
+        try slow.run()
+        slow.waitUntilExit()
+        precondition(slow.terminationStatus == 28 && finished.wait(timeout: .now() + 5) == .success)
+        let interrupted = updates.last!
+        precondition(interrupted.finished && interrupted.sent > 0 && interrupted.percent < 100)
+        precondition(interrupted.result.contains("中断"))
+        updates.removeAll()
         for (i, path) in links.enumerated() {
             let content = expected[i]
             let ext = i == 1 ? "mobi" : "azw3"
@@ -110,8 +124,16 @@ struct Tests {
             precondition(headers.contains("Content-Length: \(content.count)") && headers.contains("Content-Type: \(mime)\r\n"))
             precondition(headers.contains("Content-Disposition: attachment; filename=\"\(filename)\"\r\n"))
             precondition(!headers.contains("filename*"))
+            precondition(updates.isEmpty)
             let bytes = try fetch(path)
-            precondition(bytes == content && sent.wait(timeout: .now() + 3) == .success)
+            precondition(bytes == content && finished.wait(timeout: .now() + 3) == .success)
+            let last = updates.last!
+            precondition(last.id != interrupted.id && last.finished && last.percent == 100)
+            precondition(last.sent == content.count && updates.first?.sent == 0)
+            precondition(updates.allSatisfy { $0.id == last.id && $0.book.id == books[i].id })
+            precondition(zip(updates, updates.dropFirst()).allSatisfy { !$0.finished && $0.sent < $1.sent })
+            if i == 0 { precondition(updates.contains { $0.sent > 0 && !$0.finished }) }
+            updates.removeAll()
             print("Verified \(filename), \(bytes.count) bytes")
         }
         _ = try fetch(links[1].replacingOccurrences(of: ".mobi", with: ".azw"), status: 404)
@@ -123,6 +145,8 @@ struct Tests {
         try fm.removeItem(at: books[1].url)
         _ = try fetch(links[0], status: 410)
         _ = try fetch(links[1], status: 410)
+        precondition(updates.isEmpty)
+        print("PASS: progress, interruption, retry, converted sizes, no events for HEAD or errors")
         server.stop()
         Thread.sleep(forTimeInterval: 0.25)
         let check = Process()

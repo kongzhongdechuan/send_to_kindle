@@ -24,6 +24,7 @@ struct ShelfView: View {
     @State private var session: EPUBSession?
     @State private var preparation: Task<Void, Never>?
     @State private var failures: [UUID: String] = [:]
+    @State private var transfers: [TransferProgress] = []
     @State private var link = ""
     @State private var note = ""
     @State private var targeted = false
@@ -104,14 +105,43 @@ struct ShelfView: View {
                 add(urls)
                 return true
             } isTargeted: { targeted = $0 && !sharing }
+            if !transfers.isEmpty {
+                transferPanel
+            }
             if !note.isEmpty {
-                Text(verbatim: note).font(.callout).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: note).font(.callout).lineLimit(2).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             controls
         }
         .padding(24).padding(.top, 10)
         .onDisappear { stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in stop() }
+    }
+
+    // Keep active transfers visible even when the book is offscreen in a long list.
+    private var transferPanel: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(transfers) { transfer in
+                    VStack(spacing: 5) {
+                        HStack {
+                            Text("正在发送").foregroundStyle(accent).fixedSize()
+                            Text(verbatim: transfer.book.title).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Text(verbatim: transfer.sizes).foregroundStyle(.secondary).fixedSize()
+                            Text("\(transfer.percent)%").bold().foregroundStyle(accent)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                        .font(.callout).monospacedDigit()
+                        ProgressView(value: transfer.fraction).tint(accent)
+                            .accessibilityLabel("发送《\(transfer.book.title)》")
+                    }.frame(height: 36)
+                }
+            }
+        }
+        .frame(height: transfers.count == 1 ? 36 : 80)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var controls: some View {
@@ -137,7 +167,7 @@ struct ShelfView: View {
                 .tint(sharing ? .red : accent).disabled(books.isEmpty)
             }
             Text(preparation != nil ? "在本机转换，保留 EPUB 原文件。停止共享后会清理临时副本。"
-                         : sharing ? "在 Kindle 浏览器打开上方地址，点击下载。传完后请停止共享。"
+                         : sharing ? "在 Kindle 浏览器打开上方地址，点击下载。确认 Kindle 收到后再停止共享。"
                          : "请让 Kindle 和 Mac 连接同一 Wi-Fi。共享期间，同一网络内的其他人也能下载所选书籍。")
                 .foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         }
@@ -216,7 +246,16 @@ struct ShelfView: View {
                 guard let active, server === active else { return }
                 switch event {
                 case .ready(let url): link = url
-                case .sent(let title): note = "已发送《\(title)》，请在 Kindle 书库确认。"
+                case .transfer(let update):
+                    if update.finished {
+                        transfers.removeAll { $0.id == update.id }
+                        note = update.result
+                    } else if let index = transfers.firstIndex(where: { $0.id == update.id }) {
+                        transfers[index] = update
+                    } else {
+                        transfers.append(update)
+                        note = ""
+                    }
                 case .failed(let message):
                     stop()
                     note = "共享启动失败，请检查网络和 6789 端口。\(message)"
@@ -230,6 +269,7 @@ struct ShelfView: View {
         preparation = nil
         server?.stop()
         server = nil
+        transfers.removeAll()
         session?.close()
         session = nil
         link = ""
