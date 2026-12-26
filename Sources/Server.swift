@@ -35,7 +35,7 @@ final class BookServer {
     func start(address: String, port: UInt16 = 6789, books: [Book], report: @escaping (Event) -> Void) {
         // Raw EPUB files are inputs only, even when conversion fails.
         let books = books.filter { Book.transferFormats.contains($0.format) }
-        queue.async {
+        queue.async { [self] in
             self.close()
             do {
                 let params = NWParameters.tcp

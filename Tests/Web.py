@@ -53,12 +53,16 @@ with tempfile.TemporaryDirectory() as directory, patch.object(share, 'connect', 
         page = request(public, session.prefix)[0].decode()
         assert '三体 &lt;1&gt;' in page and '中文 &amp; 空格' in page
         mobi, azw3 = session.files
-        legacy = azw3.removesuffix('.azw3') + '.azw'
-        assert 'href="%s">KPW3 兼容下载' % legacy in page
+        legacy = azw3.replace('/book-', '/kpw3-')
+        assert legacy.endswith('.azw3') and legacy != azw3
+        request(public, azw3.removesuffix('.azw3') + '.azw', expected=404)
+        request(public, mobi.replace('/book-', '/kpw3-'), expected=404)
+        request(public, legacy.removesuffix('.azw3') + '.mobi', expected=404)
+        assert 'href="%s">KPW3 下载 AZW3' % legacy in page
         assert page.count('href=') == 3
         request(public, mobi.removesuffix('.mobi') + '.azw', expected=404)
         head, fields = request(public, legacy, 'HEAD')
-        assert not head and fields['Content-Type'] == 'application/x-mobipocket-ebook'
+        assert not head and fields['Content-Type'] == 'application/x-mobi8-ebook'
         assert fields['Content-Disposition'] == 'attachment; filename="%s"' % Path(legacy).name
         assert int(fields['Content-Length']) == len(samples[1][1])
         for path in ('/', key, key+'status', '/index.html', '/../../README.md', session.prefix+'/'):

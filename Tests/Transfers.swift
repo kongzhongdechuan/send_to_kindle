@@ -89,6 +89,26 @@ struct Tests {
         let files = try fm.contentsOfDirectory(atPath: corrected.url.deletingLastPathComponent().path)
         precondition(files.allSatisfy { $0.hasSuffix(".azw3") })
         print("PASS: invalid image jumps and empty CSS URLs repaired, cover retained, input unchanged")
+        let documents = dir.appendingPathComponent("documents", isDirectory: true)
+        try fm.createDirectory(at: documents, withIntermediateDirectories: false)
+        let direct = try sample("图文原书.AZW3", content: fixed)
+        let usb = EPUBSession(converter: URL(fileURLWithPath: ".build/converter/epub3-kindle"))
+        let first = try await usb.exportAZW3(Book(direct)!, to: documents)
+        let again = try await usb.exportAZW3(Book(direct)!, to: documents)
+        let generated = try await usb.exportAZW3(source, to: documents)
+        do {
+            _ = try await usb.exportAZW3(Book(b)!, to: documents)
+            fatalError("Non-AZW3 file was renamed as AZW3")
+        } catch EPUBSession.Failure.unreadable {}
+        usb.close()
+        let contents = try fm.contentsOfDirectory(atPath: documents.path)
+        precondition(Set(contents) == ["图文原书.azw3", "图文原书 (2).azw3", "中文 测试.azw3"])
+        for copy in [first, again] {
+            let copied = try Data(contentsOf: copy)
+            precondition(copied == fixed && EPUBSession.isKF8(Book(copy)!))
+        }
+        precondition(EPUBSession.isKF8(Book(generated)!))
+        print("PASS: offline AZW3 export, byte equality, EPUB to KF8, no overwrites or partial files")
         try verifyDownloads(books + [output, corrected, fallback], source, [payload, mobi, converted, fixed, fontOutput])
         session.close()
         let unchanged = try Data(contentsOf: epub)
@@ -135,11 +155,13 @@ struct Tests {
         let pageLinks = html.components(separatedBy: "href=\"").dropFirst().map { String($0.prefix { $0 != "\"" }) }
         let links = books.map(\.path)
         let routes = links.enumerated().flatMap { i, path -> [(Int, String)] in
-            if path.hasSuffix(".azw3") { return [(i, path), (i, String(path.dropLast()))] }
+            if path.hasSuffix(".azw3") { return [(i, path), (i, path.replacingOccurrences(of: "/book-", with: "/kpw3-"))] }
             return [(i, path)]
         }
         precondition(pageLinks == routes.map { $0.1 })
-        precondition(html.contains("待下载书籍 · \(books.count)") && html.contains("KPW3 兼容下载"))
+        precondition(pageLinks.filter { $0.hasSuffix(".mobi") } == [books[1].path])
+        precondition(!pageLinks.contains { $0.hasSuffix(".azw") })
+        precondition(html.contains("待下载书籍 · \(books.count)") && html.contains("KPW3 下载 AZW3"))
         precondition(html.contains("中文 测试") && html.contains("由 EPUB 转换"))
         _ = try fetch(source.path, status: 404)
         _ = try fetch(source.path.replacingOccurrences(of: ".epub", with: ".azw"), status: 404)
@@ -156,11 +178,12 @@ struct Tests {
         updates.removeAll()
         for (i, path) in routes {
             let content = expected[i]
-            let ext = path.hasSuffix(".azw") ? "azw" : books[i].format
+            let ext = books[i].format
             precondition(path.hasSuffix("." + ext))
             let filename = String(path.split(separator: "/").last!)
             let headers = String(decoding: try fetch(path, method: "HEAD"), as: UTF8.self)
-            let mime = ext == "azw3" ? "application/vnd.amazon.mobi8-ebook" : "application/x-mobipocket-ebook"
+            let mime = ext == "mobi" ? "application/x-mobipocket-ebook" :
+                (filename.hasPrefix("kpw3-") ? "application/x-mobi8-ebook" : "application/vnd.amazon.mobi8-ebook")
             precondition(headers.contains("Content-Length: \(content.count)") && headers.contains("Content-Type: \(mime)\r\n"))
             precondition(headers.contains("Content-Disposition: attachment; filename=\"\(filename)\"\r\n"))
             precondition(!headers.contains("filename*"))
@@ -181,13 +204,17 @@ struct Tests {
         _ = try fetch("/books/other.azw3", status: 404)
         _ = try fetch("/", method: "POST", status: 405)
         _ = try fetch(links[0].replacingOccurrences(of: ".azw3", with: ".mobi"), status: 404)
+        let kpw3 = links[0].replacingOccurrences(of: "/book-", with: "/kpw3-")
+        _ = try fetch(String(links[0].dropLast()), status: 404)
+        _ = try fetch(kpw3.replacingOccurrences(of: ".azw3", with: ".mobi"), status: 404)
+        _ = try fetch(links[1].replacingOccurrences(of: "/book-", with: "/kpw3-"), status: 404)
         try fm.removeItem(at: books[0].url)
         try fm.removeItem(at: books[1].url)
         _ = try fetch(links[0], status: 410)
-        _ = try fetch(String(links[0].dropLast()), status: 410)
+        _ = try fetch(kpw3, status: 410)
         _ = try fetch(links[1], status: 410)
         precondition(updates.isEmpty)
-        print("PASS: AZW3 and KPW3 AZW downloads, progress, interruption, retry, no events for HEAD or errors")
+        print("PASS: standard and KPW3 AZW3 downloads, progress, interruption, retry, no events for HEAD or errors")
         server.stop()
         Thread.sleep(forTimeInterval: 0.25)
         let check = Process()

@@ -21,26 +21,32 @@ struct Book: Identifiable {
     var format: String { url.pathExtension.lowercased() }
     var displaySize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
-    var path: String { Download(book: self, suffix: format).path }
+    var path: String { Download(book: self).path }
 
-    // Older Kindle browsers filter downloads by extension. Keep the KF8 bytes
-    // unchanged and offer an AZW attachment alongside the normal AZW3 link.
     var downloads: [Download] {
         guard Self.transferFormats.contains(format) else { return [] }
-        let suffixes = format == "azw3" ? ["azw3", "azw"] : [format]
-        return suffixes.map { Download(book: self, suffix: $0) }
+        var links = [Download(book: self)]
+        if format == "azw3" { links.append(Download(book: self, kpw3: true)) }
+        return links
     }
 
     struct Download {
         let book: Book
-        let suffix: String
-        private var filename: String { "book-\(book.id.uuidString.prefix(8)).\(suffix)" }
+        var kpw3 = false
+        // The old Kindle type identifier is for KF8/AZW3. Never change the
+        // extension or the payload to match a different reader.
+        private var filename: String {
+            let prefix = kpw3 ? "kpw3" : "book"
+            return "\(prefix)-\(book.id.uuidString.prefix(8)).\(book.format)"
+        }
         var path: String { "/books/\(book.id.uuidString)/\(filename)" }
         var label: String {
-            suffix == "azw" ? "KPW3 兼容下载（.azw）" : "下载 \(book.downloadLabel) · \(book.displaySize)"
+            kpw3 ? "KPW3 下载 AZW3" : "下载 \(book.downloadLabel) · \(book.displaySize)"
         }
         var headers: [String] {
-            let mime = suffix == "azw3" ? "application/vnd.amazon.mobi8-ebook" : "application/x-mobipocket-ebook"
+            let mime: String
+            if book.format == "mobi" { mime = "application/x-mobipocket-ebook" }
+            else { mime = kpw3 ? "application/x-mobi8-ebook" : "application/vnd.amazon.mobi8-ebook" }
             return ["Content-Type: \(mime)", "Content-Disposition: attachment; filename=\"\(filename)\""]
         }
     }

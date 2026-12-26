@@ -62,11 +62,11 @@ class Download(Handler):
         path = self.path.partition('?')[0]
         if path == session.prefix:
             return self.page(session.page)
-        # An AZW alias must resolve to an exact, active AZW3 share. Keep
-        # progress keyed by the original path for both download buttons.
-        legacy = path.endswith('.azw')
+        # KPW3 selects the old KF8 MIME type for the same AZW3 attachment.
+        legacy = path.startswith(session.prefix + '/kpw3-') and path.endswith('.azw3')
+        filename = path.rsplit('/', 1)[-1]
         if legacy:
-            path = path[:-4] + '.azw3'
+            path = session.prefix + '/book-' + path[len(session.prefix + '/kpw3-'):]
         item = session.files.get(path)
         if not item:
             return self.reply()
@@ -76,8 +76,7 @@ class Download(Handler):
         except OSError:
             return self.reply()
         with source:
-            self.headers_for(200, MIME['mobi' if legacy else file.suffix[1:]], size)
-            filename = file.with_suffix('.azw').name if legacy else file.name
+            self.headers_for(200, 'application/x-mobi8-ebook' if legacy else MIME[file.suffix[1:]], size)
             disposition = 'attachment; filename="' + filename + '"'
             if not legacy and re.search(r'iPhone|iPad|Macintosh', self.headers.get('User-Agent', '')):
                 disposition += "; filename*=UTF-8''" + quote(name, safe='')
@@ -142,7 +141,7 @@ class Session:
         for path, (name, file, size) in self.files.items():
             compat = ''
             if file.suffix == '.azw3':
-                compat = ' <a href="%s.azw">KPW3 兼容下载（.azw）</a>' % path[:-5]
+                compat = ' <a href="%s">KPW3 下载 AZW3</a>' % path.replace('/book-', '/kpw3-')
             rows.append('<article><h2>%s</h2><a href="%s">下载 %s · %s</a>%s</article>' % (
                 html.escape(name.rsplit('.', 1)[0]), path, file.suffix[1:].upper(),
                 '%.1f MB' % (size/1048576) if size >= 1048576 else '%d KB' % ((size+1023)//1024), compat))

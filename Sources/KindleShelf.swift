@@ -34,6 +34,8 @@ struct ShelfView: View {
     @ShelfState private var targeted = false
 
     private var sharing: Bool { server != nil }
+    private var exporting: Bool { !sharing && preparation != nil }
+    private var exportable: [Book] { books.filter { $0.format == "epub" || $0.format == "azw3" } }
     private let accent = Color(red: 0.08, green: 0.47, blue: 0.48)
 
     var body: some View {
@@ -49,9 +51,14 @@ struct ShelfView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if !exportable.isEmpty && !sharing {
+                    Button(action: chooseExportFolder) {
+                        Label("导出 AZW3", systemImage: "square.and.arrow.up")
+                    }.controlSize(.large).disabled(exporting)
+                }
                 Button(action: pick) {
                     Label("添加书籍", systemImage: "plus")
-                }.controlSize(.large).disabled(sharing).keyboardShortcut("o")
+                }.controlSize(.large).disabled(sharing || exporting).keyboardShortcut("o")
             }
             Group {
                 if books.isEmpty {
@@ -83,7 +90,7 @@ struct ShelfView: View {
                                     }
                                     Spacer()
                                     Text(book.displaySize).foregroundStyle(.secondary)
-                                    if !sharing {
+                                    if !sharing && !exporting {
                                         Button {
                                             books.removeAll { $0.id == book.id }
                                             failures[book.id] = nil
@@ -105,7 +112,7 @@ struct ShelfView: View {
                 .stroke(targeted ? accent : Color.secondary.opacity(0.35),
                         style: StrokeStyle(lineWidth: 1, dash: books.isEmpty ? [6, 4] : [])))
             .dropDestination(for: URL.self) { urls, _ in
-                guard !sharing else { return false }
+                guard !sharing && !exporting else { return false }
                 add(urls)
                 return true
             } isTargeted: { targeted = $0 && !sharing }
@@ -151,7 +158,9 @@ struct ShelfView: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                if sharing {
+                if exporting {
+                    Label("正在导出 AZW3…", systemImage: "externaldrive").font(.headline)
+                } else if sharing {
                     Circle().fill(link.isEmpty ? Color.orange : accent).frame(width: 9, height: 9)
                     Text(verbatim: preparation != nil ? "正在转换 EPUB…" : (link.isEmpty ? "正在启动共享…" : link))
                         .font(.system(size: 19, weight: .semibold, design: .monospaced))
@@ -164,14 +173,15 @@ struct ShelfView: View {
                     Label("局域网共享", systemImage: "wifi").font(.headline)
                 }
                 Spacer()
-                Button(preparation != nil ? "取消转换" : (sharing ? "停止共享" : "开始共享")) {
-                    if sharing { stop() } else { start() }
+                Button(exporting ? "取消导出" : (preparation != nil ? "取消转换" : (sharing ? "停止共享" : "开始共享"))) {
+                    if sharing || exporting { stop() } else { start() }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
-                .tint(sharing ? .red : accent).disabled(books.isEmpty)
+                .tint(sharing || exporting ? .red : accent).disabled(books.isEmpty)
             }
-            Text(preparation != nil ? "在本机转换，保留 EPUB 原文件。停止共享后会清理临时副本。"
-                         : sharing ? "在 Kindle 浏览器打开上方地址。若提示「文件类型无效」，请点「KPW3 兼容下载」。确认收到后再停止共享。"
+            Text(exporting ? "导出完成前请保持设备连接。已有文件不会被覆盖。"
+                         : preparation != nil ? "在本机转换，保留 EPUB 原文件。停止共享后会清理临时副本。"
+                         : sharing ? "在 Kindle 浏览器打开上方地址。KPW3 请点「KPW3 下载 AZW3」。若浏览器拒绝，请停止共享后用 USB 导出。"
                          : "请让 Kindle 和 Mac 连接同一 Wi-Fi。共享期间，同一网络内的其他人也能下载所选书籍。")
                 .foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         }
@@ -179,7 +189,52 @@ struct ShelfView: View {
         .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
     }
 
+    private func chooseExportFolder() {
+        guard !sharing && !exporting, let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.prompt = "导出 AZW3"
+        panel.message = "导出 \(exportable.count) 本 AZW3 或 EPUB。可选择 Kindle 的 documents 文件夹，重名文件会自动编号。"
+        let documents = URL(fileURLWithPath: "/Volumes/Kindle/documents", isDirectory: true)
+        if FileManager.default.fileExists(atPath: documents.path) { panel.directoryURL = documents }
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let folder = panel.url, !sharing && !exporting else { return }
+            export(to: folder)
+        }
+    }
+
+    private func export(to folder: URL) {
+        let selected = exportable
+        let work = EPUBSession()
+        session = work
+        failures.removeAll()
+        preparation = Task { @MainActor in
+            defer { work.close() }
+            var saved = 0
+            for (index, book) in selected.enumerated() {
+                guard !Task.isCancelled else { return }
+                note = "正在导出 \(index + 1)/\(selected.count) · \(book.title)"
+                do {
+                    _ = try await work.exportAZW3(book, to: folder)
+                    saved += 1
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    failures[book.id] = (error as? EPUBSession.Failure ?? .export).rawValue
+                }
+            }
+            guard !Task.isCancelled else { return }
+            session = nil
+            preparation = nil
+            note = "已导出 \(saved)/\(selected.count) 本 AZW3 至 \(folder.lastPathComponent)。"
+                + (failures.isEmpty ? "断开 USB 前请先推出设备。" : "请查看上方错误提示。")
+        }
+    }
+
     private func pick() {
+        guard !sharing && !exporting else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = Book.formats.compactMap { UTType(filenameExtension: $0) }
         panel.message = "选择 AZW3、MOBI 或 EPUB 电子书"
