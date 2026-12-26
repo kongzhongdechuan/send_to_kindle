@@ -36,31 +36,31 @@ final class EPUBSession {
         guard let converter, FileManager.default.isExecutableFile(atPath: converter.path) else {
             throw Failure.missingTool
         }
-        guard source.format == "epub", let input = source.openFile() else { throw Failure.unreadable }
-        defer { try? input.close() }
-
+        guard source.format == "epub" else { throw Failure.unreadable }
         let output = folder.appendingPathComponent(source.id.uuidString + ".azw3")
-        let alias = folder.appendingPathComponent("input.epub")
+        let input = folder.appendingPathComponent(source.id.uuidString + ".epub")
         do {
             if !FileManager.default.fileExists(atPath: folder.path) {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                         attributes: [.posixPermissions: 0o700])
-                try FileManager.default.createSymbolicLink(atPath: alias.path, withDestinationPath: "/dev/stdin")
             }
         } catch { throw Failure.unavailable }
 
-        if let error = try await run(converter, input: alias, handle: input, output: output) {
+        defer { try? FileManager.default.removeItem(at: input) }
+        try await Self.stage(source, at: input)
+        if let error = try await run(converter, input: input, output: output) {
             guard EPUBRepair.recognizes(error) else { throw Failure.invalid }
-            let repaired = folder.appendingPathComponent(source.id.uuidString + ".epub")
+            guard let snapshot = Book(input) else { throw Failure.unavailable }
+            let repaired = folder.appendingPathComponent(source.id.uuidString + "-repaired.epub")
             defer { try? FileManager.default.removeItem(at: repaired) }
             do {
-                guard try await EPUBRepair.writeCopy(of: source, to: repaired) else { throw Failure.links }
+                guard try await EPUBRepair.writeCopy(of: snapshot, to: repaired) else { throw Failure.links }
             } catch is CancellationError {
                 throw CancellationError()
             } catch EPUBRepair.Problem.tooLarge {
                 throw Failure.tooLarge
             } catch { throw Failure.links }
-            if let retryError = try await run(converter, input: repaired, handle: .nullDevice, output: output) {
+            if let retryError = try await run(converter, input: repaired, output: output) {
                 throw EPUBRepair.recognizes(retryError) ? Failure.links : Failure.invalid
             }
         }
@@ -72,8 +72,26 @@ final class EPUBSession {
         return book
     }
 
+    // macOS can deny a child process reopening /dev/stdin for a document selected
+    // from another app's container. Read the verified descriptor in the parent.
+    private nonisolated static func stage(_ source: Book, at url: URL) async throws {
+        guard let input = source.openFile() else { throw Failure.unreadable }
+        defer { try? input.close() }
+        guard FileManager.default.createFile(atPath: url.path, contents: nil),
+              let output = try? FileHandle(forWritingTo: url) else { throw Failure.unavailable }
+        defer { try? output.close() }
+        var remaining = source.size
+        while remaining > 0 {
+            try Task.checkCancellation()
+            guard let bytes = try? input.read(upToCount: min(Int(remaining), 1024 * 1024)),
+                  !bytes.isEmpty else { throw Failure.unreadable }
+            do { try output.write(contentsOf: bytes) } catch { throw Failure.unavailable }
+            remaining -= Int64(bytes.count)
+        }
+    }
+
     /// Capture diagnostics in the private session directory to avoid blocking on a full pipe.
-    private func run(_ tool: URL, input: URL, handle: FileHandle, output: URL) async throws -> String? {
+    private func run(_ tool: URL, input: URL, output: URL) async throws -> String? {
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
         let logURL = folder.appendingPathComponent("conversion.log")
@@ -88,7 +106,7 @@ final class EPUBSession {
         process.currentDirectoryURL = folder
         process.standardOutput = FileHandle.nullDevice
         process.standardError = log
-        process.standardInput = handle
+        process.standardInput = FileHandle.nullDevice
         process.arguments = [input.path, "-o", output.path]
         do { try process.run() } catch { throw Failure.unavailable }
         running = process
@@ -104,10 +122,17 @@ final class EPUBSession {
         }
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
-        if process.terminationStatus == 0 { return nil }
-        try? FileManager.default.removeItem(at: output)
+        if process.terminationReason == .exit && process.terminationStatus == 0 { return nil }
         try log.seek(toOffset: 0)
-        return String(decoding: try log.read(upToCount: 4096) ?? Data(), as: UTF8.self)
+        let diagnostic = String(decoding: try log.read(upToCount: 4096) ?? Data(), as: UTF8.self)
+        // epub3-kindle 0.5.5 exits with 1 for completed conversions with warnings
+        // (e.g. unsupported CSS selectors). convert() still checks the KF8 file.
+        if process.terminationReason == .exit && process.terminationStatus == 1 &&
+            diagnostic.hasPrefix("warning[") {
+            return nil
+        }
+        try? FileManager.default.removeItem(at: output)
+        return diagnostic
     }
 
     // Reject empty, truncated, or incorrectly labelled output before publishing it.

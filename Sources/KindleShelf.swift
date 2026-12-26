@@ -14,20 +14,24 @@ struct KindleShelf: App {
     }
 }
 
+// The macOS 27 command line SDK declares a State macro without shipping
+// its plugin. Select the SwiftUI property wrapper explicitly.
+private typealias ShelfState<Value> = SwiftUI.State<Value>
+
 struct ShelfView: View {
     // Allow local launches with explicit file paths. Sharing still requires a click.
-    @State private var books: [Book] = CommandLine.arguments.dropFirst()
+    @ShelfState private var books: [Book] = CommandLine.arguments.dropFirst()
         .filter { $0.hasPrefix("/") }.compactMap { Book(URL(fileURLWithPath: $0)) }
-    @State private var addresses = localAddresses()
-    @State private var address = ""
-    @State private var server: BookServer?
-    @State private var session: EPUBSession?
-    @State private var preparation: Task<Void, Never>?
-    @State private var failures: [UUID: String] = [:]
-    @State private var transfers: [TransferProgress] = []
-    @State private var link = ""
-    @State private var note = ""
-    @State private var targeted = false
+    @ShelfState private var addresses = localAddresses()
+    @ShelfState private var address = ""
+    @ShelfState private var server: BookServer?
+    @ShelfState private var session: EPUBSession?
+    @ShelfState private var preparation: Task<Void, Never>?
+    @ShelfState private var failures: [UUID: String] = [:]
+    @ShelfState private var transfers: [TransferProgress] = []
+    @ShelfState private var link = ""
+    @ShelfState private var note = ""
+    @ShelfState private var targeted = false
 
     private var sharing: Bool { server != nil }
     private let accent = Color(red: 0.08, green: 0.47, blue: 0.48)

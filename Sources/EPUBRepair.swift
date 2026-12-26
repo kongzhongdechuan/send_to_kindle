@@ -7,18 +7,57 @@ enum EPUBRepair {
 
     static func recognizes(_ diagnostic: String) -> Bool {
         diagnostic.contains("internal link target does not resolve to a generated document") ||
-        diagnostic.contains("CSS resource path  escapes the EPUB root")
+        diagnostic.contains("inline style declaration has no property separator") ||
+        (diagnostic.contains("CSS resource path ") && diagnostic.contains(" escapes the EPUB root"))
     }
 
-    // An image resource has no KF8 reading position. Keep the anchor's content,
-    // other attributes, and all image references, removing only the invalid jump.
-    static func normalize(_ data: Data, ext: String) -> Data {
+    // Resolve only the directory depth inside the ZIP. A path like ../Images/a.png
+    // can be valid even when ../../../Fonts/a.ttf in the same stylesheet is not.
+    private static func escapesRoot(_ url: String, depth: Int) -> Bool {
+        guard !url.hasPrefix("//"), !url.contains(":") else { return false }
+        let path = url.prefix { $0 != "?" && $0 != "#" }
+        var level = path.hasPrefix("/") ? 0 : depth
+        for part in path.split(separator: "/") {
+            if part == "." { continue }
+            level += part == ".." ? -1 : 1
+            if level < 0 { return true }
+        }
+        return false
+    }
+
+    // Skip CSS comments and string literals. Only the url(...) branch captures a path.
+    private static func normalizeCSS(_ css: String, depth: Int) -> String {
+        let token = #/(?is)/\*.*?\*/|"[^"]*"|'[^']*'|\burl\(\s*+(?:"([^"]*)"\s*|'([^']*)'\s*|([^"')]*))\)/#
+        return css.replacing(token.wordBoundaryKind(.simple)) { match in
+            guard let path = match.1 ?? match.2 ?? match.3 else { return String(match.0) }
+            let url = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            return url.isEmpty || escapesRoot(url, depth: depth) ? "none" : String(match.0)
+        }
+    }
+
+    static func normalize(_ data: Data, path: String) -> Data {
+        let ext = (path as NSString).pathExtension.lowercased()
         guard ["html", "xhtml", "htm", "css"].contains(ext),
               var text = String(data: data, encoding: .utf8) else { return data }
+        let depth = path.split(separator: "/").dropLast().count
         if ext == "css" {
-            text = text.replacingOccurrences(
-                of: #"(?i)\burl\(\s*(?:"\s*"|'\s*')?\s*\)"#, with: "none", options: .regularExpression)
+            text = normalizeCSS(text, depth: depth)
         } else {
+            let hasURL = text.range(of: "url(", options: .caseInsensitive) != nil
+            if hasURL {
+                text = text.replacing(#/(?is)(<style\b[^>]*>)(.*?)(</style\s*>)/#) { match in
+                    String(match.1) + normalizeCSS(String(match.2), depth: depth) + String(match.3)
+                }
+            }
+            // The converter splits CSS declarations at the semicolon in &#39;.
+            // A literal apostrophe is safe inside a double-quoted style attribute.
+            if hasURL || text.contains("&#39;") {
+                text = text.replacing(#/(?i)(\sstyle\s*=\s*")([^"<>]*)"/#) { match in
+                    let css = match.2.replacingOccurrences(of: "&#39;", with: "'")
+                    return String(match.1) + normalizeCSS(css, depth: depth) + "\""
+                }
+            }
+            // Keep the anchor's content and image, removing just the invalid jump.
             text = text.replacingOccurrences(
                 of: #"(?i)(<a(?=\s)[^<>]*?)\s+href\s*=\s*(["'])(?![a-z][a-z0-9+.\-]*:|//)[^"'<>?#]+\.(?:jpe?g|png|gif|webp|svg)(?:[?#][^"'<>]*)?\2"#,
                 with: "$1", options: .regularExpression)
@@ -68,7 +107,7 @@ enum EPUBRepair {
                 bytes.append(buffer, count: length)
             }
 
-            let fixed = normalize(bytes, ext: (name as NSString).pathExtension.lowercased())
+            let fixed = normalize(bytes, path: name)
             if fixed != bytes { changed = true }
             archive_entry_set_size(entry, Int64(fixed.count))
             guard archive_write_header(writer, entry) == 0 else { throw Problem.unsupported }

@@ -31,6 +31,22 @@ struct Tests {
             _ = try await session.convert(Book(bad)!)
             fatalError("Invalid EPUB was converted")
         } catch EPUBSession.Failure.invalid {}
+        // A warning alone is insufficient. Check that the tool sees an ordinary
+        // private file and that a truncated output is never published.
+        let stub = try sample("warning-tool", content: Data("""
+        #!/bin/sh
+        test -f "$1" && test ! -L "$1" || exit 2
+        echo 'warning[W004]: unsupported CSS' >&2
+        echo truncated > "$3"
+        exit 1
+        """.utf8))
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
+        let warning = EPUBSession(converter: stub)
+        defer { warning.close() }
+        do {
+            _ = try await warning.convert(source)
+            fatalError("Accepted truncated output after warning")
+        } catch EPUBSession.Failure.output {}
         let output = try await session.convert(source)
         let converted = try Data(contentsOf: output.url)
         precondition(output.title == "中文 测试" && output.format == "azw3")
@@ -41,10 +57,27 @@ struct Tests {
         precondition(second.url != output.url && EPUBSession.isKF8(second))
         let markup = #"<a id="front" href="cover.JPG"><img src="cover.JPG"/>封面</a>"#
         let keep = #"<a href="chapter.xhtml">章节</a><a data-href="other.png" href="https://example.com/image.png">图</a>"#
-        let clean = EPUBRepair.normalize(Data((markup + keep).utf8), ext: "xhtml")
+        let clean = EPUBRepair.normalize(Data((markup + keep).utf8), path: "page.xhtml")
         precondition(clean == Data((#"<a id="front"><img src="cover.JPG"/>封面</a>"# + keep).utf8))
-        let css = EPUBRepair.normalize(Data("src:url(' ');background:url(cover.png)".utf8), ext: "css")
+        let css = EPUBRepair.normalize(Data("src:url(' ');background:url(cover.png)".utf8), path: "style.css")
         precondition(css == Data("src:none;background:url(cover.png)".utf8))
+        let valid = #"url(../Images/a.png),url('../../Fonts/b.ttf'),url(https://example.org/a.png)"#
+        let paths = #"src:URL( "../../../Fonts/中文.ttf" ),url(../a/../../../b.ttf),"# + valid
+        let repaired = EPUBRepair.normalize(Data(paths.utf8), path: "OEBPS/Styles/book.CSS")
+        precondition(repaired == Data(("src:none,none," + valid).utf8))
+        let inline = #"<style>p{background:url(../a)}</style><p style="font-family:&#39;Test&#39;;background:url()">&#39;</p>"#
+        let expected = #"<style>p{background:none}</style><p style="font-family:'Test';background:none">&#39;</p>"#
+        precondition(EPUBRepair.normalize(Data(inline.utf8), path: "page.html") == Data(expected.utf8))
+        // The first attempt fails on an out-of-root font URL. After repair, the
+        // sibling selector p + p produces a warning and a valid file (exit 1).
+        let fonts = try Data(contentsOf: URL(fileURLWithPath: "Tests/越界字体与排版警告.epub"))
+        let fontInput = try sample("Font fallback.epub", content: fonts)
+        let fallback = try await session.convert(Book(fontInput)!)
+        let fontOutput = try Data(contentsOf: fallback.url)
+        let fontOriginal = try Data(contentsOf: fontInput)
+        precondition(EPUBSession.isKF8(fallback) && fontOriginal == fonts)
+        precondition(fontOutput.range(of: Data("一封来自书架的信".utf8)) != nil)
+        print("PASS: out-of-root font repaired, valid KF8 retained after CSS warning")
         let broken = try Data(contentsOf: URL(fileURLWithPath: "Tests/封面链接与空样式.epub"))
         let input = try sample("Broken links.epub", content: broken)
         let corrected = try await session.convert(Book(input)!)
@@ -54,9 +87,9 @@ struct Tests {
         // The converter stores the fixture’s only image (the PNG cover) as JPEG.
         precondition(fixed.range(of: Data([0xff, 0xd8, 0xff, 0xe0])) != nil)
         let files = try fm.contentsOfDirectory(atPath: corrected.url.deletingLastPathComponent().path)
-        precondition(files.allSatisfy { $0 == "input.epub" || $0.hasSuffix(".azw3") })
+        precondition(files.allSatisfy { $0.hasSuffix(".azw3") })
         print("PASS: invalid image jumps and empty CSS URLs repaired, cover retained, input unchanged")
-        try verifyDownloads(books + [output, corrected], source, [payload, mobi, converted, fixed])
+        try verifyDownloads(books + [output, corrected, fallback], source, [payload, mobi, converted, fixed, fontOutput])
         session.close()
         let unchanged = try Data(contentsOf: epub)
         precondition(unchanged == original && !fm.fileExists(atPath: output.url.deletingLastPathComponent().path))

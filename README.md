@@ -2,11 +2,11 @@
 
 ## Mac 版
 
-**[下载 KindleShelf v1.5.0（Apple 芯片版，含使用说明，1.25 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.0/KindleShelf-1.5.0-AppleSilicon-Guide.zip)**
+**[下载 KindleShelf v1.5.1（Apple 芯片版，含使用说明，1.25 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.1/KindleShelf-1.5.1-AppleSilicon-Guide.zip)**
 
 [旧版 v1.3（仅支持 AZW3 和 MOBI）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.3/KindleShelf-1.3-AppleSilicon-Guide.zip) · [历史版本](https://github.com/kongzhongdechuan/send_to_kindle/releases)
 
-v1.5.0 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后解压，将 `KindleShelf.app` 拖进「应用程序」并双击打开。无需安装开发工具。
+v1.5.1 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后解压，将 `KindleShelf.app` 拖进「应用程序」并双击打开。无需安装开发工具。
 
 应用仅在本地签名，未经 Apple 公证。如果首次打开时 macOS 提示无法验证开发者，请在确认来源可信后参考 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
 
@@ -26,7 +26,8 @@ v1.5.0 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后�
 
 ## 排查
 
-- 遇到目录直接指向图片或样式表含空地址 url() 导致的转换错误，应用会在临时副本上自动重试。指向图片的链接会保留文字并取消跳转，原始 EPUB 不变。
+- 遇到目录直接指向图片、样式地址为空或字体路径超出 EPUB 目录等问题时，应用会修复临时副本并重试。图片链接会保留文字并取消跳转，缺失的字体可能由其他字体替代。
+- 转换器只报告排版警告时，应用会检查生成的 AZW3。通过检查的文件仍可下载。
 - EPUB 转换失败时，书名下会显示原因，其余可用书籍仍可下载。请确认 EPUB 已下载到本机、完整且无 DRM。
 
 - 页面打不开时，检查本地网络权限、防火墙和 Wi-Fi 访客隔离设置。若有多个本机地址，选择与 Kindle 在同一网段的地址。切换网络后需重新开始共享。
@@ -35,7 +36,7 @@ v1.5.0 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后�
 
 ## 一次性网页分享（跨网络）
 
-在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.0.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
+在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.1.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
 
 分享期间请保持 Mac 联网、不合盖，保留终端窗口。书籍临时副本只保存在本机，下载流量经 [localhost.run 免费隧道](https://localhost.run/docs/free-tier) 中转，持链接者都能下载。免费服务可能限速或更换域名，如网页提示地址变化，请重新复制链接。旧款 Kindle 可能无法访问 HTTPS 站点。
 
