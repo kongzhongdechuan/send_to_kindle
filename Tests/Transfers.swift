@@ -86,6 +86,7 @@ struct Tests {
         precondition(EPUBSession.isKF8(corrected) && preserved == broken)
         // The converter stores the fixture’s only image (the PNG cover) as JPEG.
         precondition(fixed.range(of: Data([0xff, 0xd8, 0xff, 0xe0])) != nil)
+        try await verifyRecovery(session, in: dir, original: original)
         let files = try fm.contentsOfDirectory(atPath: corrected.url.deletingLastPathComponent().path)
         precondition(files.allSatisfy { $0.hasSuffix(".azw3") })
         print("PASS: invalid image jumps and empty CSS URLs repaired, cover retained, input unchanged")
@@ -114,6 +115,80 @@ struct Tests {
         let unchanged = try Data(contentsOf: epub)
         precondition(unchanged == original && !fm.fileExists(atPath: output.url.deletingLastPathComponent().path))
         print("PASS: EPUB → KF8, invalid file, multiple books, source preserved, temporary files removed")
+    }
+
+    // Build variations of our own two-chapter book. No user books or keys
+    // are needed and the converter runs against real ZIP files.
+    @MainActor static func verifyRecovery(_ session: EPUBSession, in dir: URL, original: Data) async throws {
+        let fm = FileManager.default
+        func variant(removing: [String] = [], adding: [(String, String)] = []) throws -> Book {
+            let path = dir.appendingPathComponent(UUID().uuidString + ".epub")
+            try original.write(to: path)
+            func zip(_ arguments: [String]) throws {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+                process.currentDirectoryURL = dir
+                process.arguments = ["-q"] + arguments
+                try process.run()
+                process.waitUntilExit()
+                precondition(process.terminationStatus == 0)
+            }
+            if !removing.isEmpty { try zip(["-d", path.path] + removing) }
+            for (name, content) in adding {
+                let url = dir.appendingPathComponent(name)
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(content.utf8).write(to: url)
+            }
+            if !adding.isEmpty { try zip([path.path] + adding.map { $0.0 }) }
+            return Book(path)!
+        }
+        func expect(_ failure: EPUBSession.Failure, _ book: Book) async throws {
+            do {
+                _ = try await session.convert(book)
+                fatalError("Unexpected conversion, expected \(failure)")
+            } catch let actual as EPUBSession.Failure {
+                precondition(actual == failure, "Expected \(failure), got \(actual)")
+            }
+        }
+        func descriptor(_ paths: [String]) -> (String, String) {
+            let entries = paths.map {
+                #"<e:EncryptedData><e:CipherData><e:CipherReference URI="\#($0)"/></e:CipherData></e:EncryptedData>"#
+            }.joined()
+            return ("META-INF/encryption.xml", """
+                <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
+                            xmlns:e="http://www.w3.org/2001/04/xmlenc#">
+                <e:EncryptedKey Id="KEY"/>\(entries)</encryption>
+                """)
+        }
+        let stale = descriptor(["EPUB/styles/obsolete.css", "EPUB/other.css"])
+        let book = try variant(adding: [stale])
+        let before = try Data(contentsOf: book.url)
+        let shared = try await session.convert(book)
+        let exported = try await session.exportAZW3(book, to: dir)
+        let after = try Data(contentsOf: book.url)
+        precondition(before == after && EPUBSession.isKF8(shared) && EPUBSession.isKF8(Book(exported)!))
+        var damaged = try Data(contentsOf: exported)
+        damaged.replaceSubrange(86..<90, with: damaged[78..<82])
+        try damaged.write(to: exported)
+        precondition(!EPUBSession.isKF8(Book(exported)!))
+        let existing = ("EPUB/styles/current.css", "p { color: black }")
+        try await expect(.protectedResources, variant(adding: [
+            descriptor(["EPUB/obsolete.css", "EPUB/styles/%63urrent.css"]), existing
+        ]))
+        for paths in [[], ["EPUB/first.xhtml"], ["../absent.css"], ["https://example.com/a.css"]] {
+            try await expect(.protectedResources, variant(adding: [descriptor(paths)]))
+        }
+        try await expect(.protectedResources, variant(adding: [(stale.0, String(stale.1.dropLast(3)))]))
+        let container = "META-INF/container.xml"
+        for input in [try variant(removing: ["mimetype", container], adding: [stale]),
+                      try variant(adding: [("mimetype", "application/epub+zip\n")]),
+                      try variant(removing: [container])] {
+            let result = try await session.convert(input)
+            precondition(EPUBSession.isKF8(result))
+        }
+        try await expect(.ambiguousPackage, variant(removing: [container], adding: [("other.opf", "<package/>")]))
+        try await expect(.missingEntry, variant(removing: ["EPUB/second.xhtml"], adding: [stale]))
+        print("PASS: stale stylesheet references, protection checks, package recovery, missing chapter, KF8 offsets")
     }
 
     static func verifyDownloads(_ books: [Book], _ source: Book, _ expected: [Data]) throws {

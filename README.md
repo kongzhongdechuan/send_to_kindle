@@ -2,11 +2,11 @@
 
 ## Mac 版
 
-**[下载 KindleShelf v1.5.4 · KPW3 AZW3 兼容版（Apple 芯片版，含使用说明，1.27 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.4/KindleShelf-1.5.4-AppleSilicon-Guide.zip)**
+**[下载 KindleShelf v1.5.5 · EPUB 兼容性更新（Apple 芯片版，含使用说明，1.28 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.5/KindleShelf-1.5.5-AppleSilicon-Guide.zip)**
 
 [旧版 v1.3（仅支持 AZW3 和 MOBI）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.3/KindleShelf-1.3-AppleSilicon-Guide.zip) · [历史版本](https://github.com/kongzhongdechuan/send_to_kindle/releases)
 
-v1.5.4 新增「导出 AZW3」。KPW3 的无线下载入口保留 .azw3 扩展名，尚未在 KPW3 实机验证。若浏览器限制下载，请使用 USB 导出。
+v1.5.5 可自动修复部分 EPUB 的失效样式表声明、缺失入口和格式标识错误。KPW3 的无线下载入口保留 .azw3 扩展名，尚未在 KPW3 实机验证。若浏览器限制下载，请使用 USB 导出。
 
 Mac 版适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后解压，将 `KindleShelf.app` 拖进「应用程序」并双击打开。无需安装开发工具。
 
@@ -33,6 +33,8 @@ AZW3、MOBI 直接传输原文件。对于无 DRM 的 EPUB，点击「开始共�
 ## 排查
 
 - 普通下载和「KPW3 下载 AZW3」均提供同一份 `.azw3`，后者使用旧版 Kindle 的 KF8 类型标识。应用不会将 EPUB 或 AZW3 转成 MOBI。若浏览器仍提示「文件类型无效」或下载后无法打开，请通过 USB 导出 AZW3。
+- v1.5.5 在 EPUB 首次转换失败后检查临时副本，有可修复的问题才重试一次。可修复缺失或错误的格式标识，缺少 `META-INF/container.xml` 且只有一份 OPF 书目时会重建入口。
+- 仅当加密清单的全部资源引用都指向包内已不存在的本地 CSS 时，v1.5.5 才会在临时副本中忽略清单。存在加密资源或无法核实引用时会提示使用无 DRM 版本。不会解密文件。
 - 遇到目录直接指向图片、样式地址为空或字体路径超出 EPUB 目录等问题时，应用会修复临时副本并重试。图片链接会保留文字并取消跳转，缺失的字体可能由其他字体替代。
 - 转换器只报告排版警告时，应用会检查生成的 AZW3。通过检查的文件仍可下载。
 - EPUB 转换失败时，书名下会显示原因，其余可用书籍仍可下载。请确认 EPUB 已下载到本机、完整且无 DRM。
@@ -43,7 +45,7 @@ AZW3、MOBI 直接传输原文件。对于无 DRM 的 EPUB，点击「开始共�
 
 ## 一次性网页分享（跨网络）
 
-在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.4.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
+在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.5.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
 
 网页分享为 AZW3 提供同样的两种下载入口。
 
@@ -59,4 +61,4 @@ AZW3、MOBI 直接传输原文件。对于无 DRM 的 EPUB，点击「开始共�
 
 首次构建或测试时，`prepare-converter.sh` 从 [Epub3-Kindle v0.5.5](https://github.com/cbz-tools/Epub3-Kindle/releases/tag/v0.5.5) 下载 Apple 芯片版，验证固定的 SHA-256 校验值并在 `.build` 内缓存。应用包的 `Contents/Resources/Epub3-Kindle` 包含 MIT 许可证和第三方声明。
 
-运行 `./build.sh test` 会用自制的中文 EPUB 验证 KF8 输出、AZW3 离线导出、同名文件保护、错误处理和临时文件清理，再通过 127.0.0.1 核对下载内容、响应头、传输进度、中断和重试。
+运行 `./build.sh test` 会用自制的中文 EPUB 验证失效清单与现存资源的区分、入口修复、缺失章节、KF8 记录表、AZW3 离线导出、同名文件保护、错误处理和临时文件清理，再通过 127.0.0.1 核对下载内容、响应头、传输进度、中断和重试。

@@ -13,6 +13,11 @@ int archive_read_next_header(struct archive *, struct archive_entry **);
 ssize_t archive_read_data(struct archive *, void *, size_t);
 int archive_read_free(struct archive *);
 
+struct archive_entry *archive_entry_new(void);
+void archive_entry_free(struct archive_entry *);
+void archive_entry_set_pathname(struct archive_entry *, const char *);
+void archive_entry_set_filetype(struct archive_entry *, unsigned int);
+void archive_entry_set_perm(struct archive_entry *, mode_t);
 const char *archive_entry_pathname(struct archive_entry *);
 mode_t archive_entry_filetype(struct archive_entry *);
 int archive_entry_is_encrypted(struct archive_entry *);

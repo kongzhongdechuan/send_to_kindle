@@ -24,11 +24,28 @@ final class EPUBSession {
         case unreadable = "无法读取原文件，请重新添加。"
         case unavailable = "无法启动转换，请检查应用和临时目录。"
         case timeout = "转换超时。"
-        case invalid = "转换器无法解析该 EPUB，请检查文件格式或换用其他版本。"
+        case invalid = "无法识别 EPUB 结构，请确认文件完整且格式正确。"
+        case protectedResources = "存在加密资源或无法核实的加密声明，请使用无 DRM 的完整版本。"
+        case ambiguousPackage = "EPUB 缺少入口且有多份书目，无法确定阅读顺序。"
+        case missingEntry = "EPUB 缺少书目引用的文件，请重新下载完整版本。"
+        case markup = "EPUB 内的 XML 或章节标签有误，无法完整转换。"
+        case unsupported = "转换器暂不支持此书的排版或结构。"
         case links = "EPUB 内部链接或样式引用无效，自动修复未成功。"
         case tooLarge = "EPUB 解压后过大，无法自动修复。"
         case output = "未生成有效的 AZW3 文件。"
         case export = "无法写入目标文件夹，请检查连接、可用空间和写入权限。"
+
+        // Diagnostics select a message, never which repairs are allowed.
+        static func explain(_ diagnostic: String) -> Failure {
+            let message = diagnostic.lowercased()
+            if message.contains("encryption.xml") || message.contains("encrypted") { return .protectedResources }
+            if message.contains("missing epub entry") { return .missingEntry }
+            if message.contains("xml error") { return .markup }
+            if message.contains("link target") || message.contains("position target") ||
+                message.contains("css resource") || message.contains("inline style") { return .links }
+            if message.contains("unsupported") { return .unsupported }
+            return .invalid
+        }
     }
 
     func convert(_ source: Book) async throws -> Book {
@@ -38,8 +55,10 @@ final class EPUBSession {
             throw Failure.missingTool
         }
         guard source.format == "epub" else { throw Failure.unreadable }
-        let output = folder.appendingPathComponent(source.id.uuidString + ".azw3")
-        let input = folder.appendingPathComponent(source.id.uuidString + ".epub")
+        // Each conversion owns its output, even if a previous copy is still shared.
+        let attempt = UUID().uuidString
+        let output = folder.appendingPathComponent(attempt + ".azw3")
+        let input = folder.appendingPathComponent(attempt + ".epub")
         do {
             if !FileManager.default.fileExists(atPath: folder.path) {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
@@ -50,19 +69,25 @@ final class EPUBSession {
         defer { try? FileManager.default.removeItem(at: input) }
         try await Self.stage(source, at: input)
         if let error = try await run(converter, input: input, output: output) {
-            guard EPUBRepair.recognizes(error) else { throw Failure.invalid }
+            let initialFailure = Failure.explain(error)
             guard let snapshot = Book(input) else { throw Failure.unavailable }
-            let repaired = folder.appendingPathComponent(source.id.uuidString + "-repaired.epub")
+            let repaired = folder.appendingPathComponent(attempt + "-repaired.epub")
             defer { try? FileManager.default.removeItem(at: repaired) }
+            let changed: Bool
             do {
-                guard try await EPUBRepair.writeCopy(of: snapshot, to: repaired) else { throw Failure.links }
+                changed = try await EPUBRepair.writeCopy(of: snapshot, to: repaired)
             } catch is CancellationError {
                 throw CancellationError()
             } catch EPUBRepair.Problem.tooLarge {
                 throw Failure.tooLarge
-            } catch { throw Failure.links }
+            } catch EPUBRepair.Problem.protectedResources {
+                throw Failure.protectedResources
+            } catch EPUBRepair.Problem.ambiguousPackage {
+                throw Failure.ambiguousPackage
+            } catch { throw initialFailure }
+            guard changed else { throw initialFailure }
             if let retryError = try await run(converter, input: repaired, output: output) {
-                throw EPUBRepair.recognizes(retryError) ? Failure.links : Failure.invalid
+                throw Failure.explain(retryError)
             }
         }
         guard var book = Book(output), Self.isKF8(book) else {
@@ -181,14 +206,26 @@ final class EPUBSession {
         guard let file = book.openFile() else { return false }
         defer { try? file.close() }
         do {
-            guard let header = try file.read(upToCount: 86), header.count == 86,
+            guard let header = try file.read(upToCount: 78), header.count == 78,
                   header[60..<68] == Data("BOOKMOBI".utf8) else { return false }
-            let offset = header[78..<82].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
-            guard offset >= 86, offset + 40 <= book.size else { return false }
-            try file.seek(toOffset: offset)
+            let count = Int(header[76]) * 256 + Int(header[77])
+            guard count >= 3, let table = try file.read(upToCount: count * 8),
+                  table.count == count * 8 else { return false }
+            // The bundled converter writes a PalmDB record table and a final
+            // four-byte EOF record. Check the body too, not just both markers.
+            let offsets = stride(from: 0, to: table.count, by: 8).map { i in
+                table[i..<(i + 4)].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+            }
+            guard offsets[0] >= 78 + table.count, offsets[0] + 40 <= offsets[1],
+                  zip(offsets, offsets.dropFirst()).allSatisfy({ $0 < $1 }),
+                  offsets[count - 1] == book.size - 4 else { return false }
+            try file.seek(toOffset: offsets[0])
             guard let record = try file.read(upToCount: 40), record.count == 40,
                   record[16..<20] == Data("MOBI".utf8), record[36..<40] == Data([0, 0, 0, 8]) else { return false }
-            try file.seek(toOffset: UInt64(book.size - 4))
+            let textRecords = Int(record[8]) * 256 + Int(record[9])
+            guard textRecords > 0, textRecords <= count - 2,
+                  record[4..<8].contains(where: { $0 != 0 }) else { return false }
+            try file.seek(toOffset: offsets[count - 1])
             return try file.read(upToCount: 4) == Data([0xE9, 0x8E, 0x0D, 0x0A])
         } catch { return false }
     }
