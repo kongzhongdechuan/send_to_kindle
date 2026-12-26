@@ -41,10 +41,11 @@ struct ShelfView: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack(spacing: 12) {
-                Image(systemName: "books.vertical.fill")
-                    .font(.title).foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .background(accent.gradient, in: RoundedRectangle(cornerRadius: 13))
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable().interpolation(.high)
+                    .frame(width: 56, height: 56)
+                    .padding(-5) // The macOS icon includes transparent margins.
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("传书到 Kindle").font(.title2.bold())
                     Text(books.isEmpty ? "通过家庭 Wi-Fi 传送电子书" : "已选择 \(books.count) 本书")

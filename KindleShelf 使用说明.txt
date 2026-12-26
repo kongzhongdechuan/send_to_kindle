@@ -1,11 +1,11 @@
-KindleShelf 1.5.5 使用说明
+KindleShelf 1.5.7 使用说明
 从 Mac 通过 Wi-Fi 或 USB 传书到 Kindle
 
 使用前确认
 在 Mac 左上角点苹果菜单 → 关于本机。此版本需要 Apple M 系列芯片和 macOS 14 或更高版本。无需安装开发工具。无线下载使用 Kindle 内置浏览器。通过 USB 传书请完成第二节后直接看第五节。
 
 一、下载和安装（首次使用）
-1. 在 Mac 上下载 KindleShelf-1.5.5-AppleSilicon-Guide.zip。双击 ZIP 解压。如果已看到 KindleShelf.app，可以跳过解压。
+1. 在 Mac 上下载 KindleShelf-1.5.7-AppleSilicon-Guide.zip。双击 ZIP 解压。如果已看到 KindleShelf.app，可以跳过解压。
 2. 如有旧版，请先退出旧版。把 KindleShelf.app 拖入访达的「应用程序」文件夹，双击打开。
 3. 如果提示无法验证开发者，先确认压缩包来自可信的发送者，且未被改动。尝试打开一次后，进入苹果菜单 → 系统设置 → 隐私与安全性，向下滚动，找到 KindleShelf，点「仍要打开」，再点「打开」。如提示包含恶意软件或文件已损坏，请停止并向发送者核实。
 4. 如果系统询问是否允许 KindleShelf 访问本地网络或接受传入连接，点「允许」。提示也可能在首次共享时出现。

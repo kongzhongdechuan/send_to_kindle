@@ -237,6 +237,7 @@ struct Tests {
         precondition(pageLinks.filter { $0.hasSuffix(".mobi") } == [books[1].path])
         precondition(!pageLinks.contains { $0.hasSuffix(".azw") })
         precondition(html.contains("待下载书籍 · \(books.count)") && html.contains("KPW3 下载 AZW3"))
+        precondition(html.contains("width:1072px") && html.contains("font-size:42px"))
         precondition(html.contains("中文 测试") && html.contains("由 EPUB 转换"))
         _ = try fetch(source.path, status: 404)
         _ = try fetch(source.path.replacingOccurrences(of: ".epub", with: ".azw"), status: 404)

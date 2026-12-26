@@ -93,6 +93,12 @@ func libraryPage(_ books: [Book]) -> Data {
     b{display:block;word-wrap:break-word}
     a{display:inline-block;color:black;text-decoration:none;border:2px solid;
     font-weight:bold;padding:.5em .75em;border-radius:.3em;margin:.7em .5em 0 0}
+    /* The older Paperwhite browser lays out a 6-inch page at 1072 CSS px. */
+    @media screen and (width:1072px), screen and (min-width:960px) and (max-width:1080px) and (min-height:1100px){
+    body{font-size:42px}
+    b{word-break:break-all}
+    a{display:block;text-align:center;margin-right:0;border-width:3px}
+    }
     </style></head><body><h1>待下载书籍 · \(books.count)</h1>\(rows)
     </body></html>
     """.utf8)

@@ -2,11 +2,11 @@
 
 ## Mac 版
 
-**[下载 KindleShelf v1.5.5 · EPUB 兼容性更新（Apple 芯片版，含使用说明，1.28 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.5/KindleShelf-1.5.5-AppleSilicon-Guide.zip)**
+**[下载 KindleShelf v1.5.7 · 新图标与 KPW3 大字书单（Apple 芯片版，含使用说明，2.99 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.7/KindleShelf-1.5.7-AppleSilicon-Guide.zip)**
 
 [旧版 v1.3（仅支持 AZW3 和 MOBI）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.3/KindleShelf-1.3-AppleSilicon-Guide.zip) · [历史版本](https://github.com/kongzhongdechuan/send_to_kindle/releases)
 
-v1.5.5 可自动修复部分 EPUB 的失效样式表声明、缺失入口和格式标识错误。KPW3 的无线下载入口保留 .azw3 扩展名，尚未在 KPW3 实机验证。若浏览器限制下载，请使用 USB 导出。
+v1.5.7 启用纸飞机和书本图标，针对 Kindle Paperwhite 3 的浏览器放大局域网书单文字，将下载按钮分行显示。升级后请退出旧版，打开新应用并重新共享，在 Kindle 上刷新书单。
 
 Mac 版适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后解压，将 `KindleShelf.app` 拖进「应用程序」并双击打开。无需安装开发工具。
 
@@ -45,7 +45,7 @@ AZW3、MOBI 直接传输原文件。对于无 DRM 的 EPUB，点击「开始共�
 
 ## 一次性网页分享（跨网络）
 
-在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.5.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
+在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.7.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
 
 网页分享为 AZW3 提供同样的两种下载入口。
 
