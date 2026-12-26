@@ -132,10 +132,17 @@ struct Tests {
         }
         let html = String(decoding: try fetch("/"), as: UTF8.self)
         precondition(html.contains("三体 &amp; &lt;1&gt;") && !html.contains("Ignore"))
-        let links = html.components(separatedBy: "href=\"").dropFirst().map { String($0.prefix { $0 != "\"" }) }
-        precondition(links == books.map(\.path))
+        let pageLinks = html.components(separatedBy: "href=\"").dropFirst().map { String($0.prefix { $0 != "\"" }) }
+        let links = books.map(\.path)
+        let routes = links.enumerated().flatMap { i, path -> [(Int, String)] in
+            if path.hasSuffix(".azw3") { return [(i, path), (i, String(path.dropLast()))] }
+            return [(i, path)]
+        }
+        precondition(pageLinks == routes.map { $0.1 })
+        precondition(html.contains("待下载书籍 · \(books.count)") && html.contains("KPW3 兼容下载"))
         precondition(html.contains("中文 测试") && html.contains("由 EPUB 转换"))
         _ = try fetch(source.path, status: 404)
+        _ = try fetch(source.path.replacingOccurrences(of: ".epub", with: ".azw"), status: 404)
         let slow = Process()
         slow.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         slow.arguments = ["-q", "--noproxy", "*", "--limit-rate", "64k", "--max-time", "1",
@@ -147,13 +154,13 @@ struct Tests {
         precondition(interrupted.finished && interrupted.sent > 0 && interrupted.percent < 100)
         precondition(interrupted.result.contains("中断"))
         updates.removeAll()
-        for (i, path) in links.enumerated() {
+        for (i, path) in routes {
             let content = expected[i]
-            let ext = i == 1 ? "mobi" : "azw3"
+            let ext = path.hasSuffix(".azw") ? "azw" : books[i].format
             precondition(path.hasSuffix("." + ext))
             let filename = String(path.split(separator: "/").last!)
             let headers = String(decoding: try fetch(path, method: "HEAD"), as: UTF8.self)
-            let mime = ext == "mobi" ? "application/x-mobipocket-ebook" : "application/vnd.amazon.mobi8-ebook"
+            let mime = ext == "azw3" ? "application/vnd.amazon.mobi8-ebook" : "application/x-mobipocket-ebook"
             precondition(headers.contains("Content-Length: \(content.count)") && headers.contains("Content-Type: \(mime)\r\n"))
             precondition(headers.contains("Content-Disposition: attachment; filename=\"\(filename)\"\r\n"))
             precondition(!headers.contains("filename*"))
@@ -177,9 +184,10 @@ struct Tests {
         try fm.removeItem(at: books[0].url)
         try fm.removeItem(at: books[1].url)
         _ = try fetch(links[0], status: 410)
+        _ = try fetch(String(links[0].dropLast()), status: 410)
         _ = try fetch(links[1], status: 410)
         precondition(updates.isEmpty)
-        print("PASS: progress, interruption, retry, converted sizes, no events for HEAD or errors")
+        print("PASS: AZW3 and KPW3 AZW downloads, progress, interruption, retry, no events for HEAD or errors")
         server.stop()
         Thread.sleep(forTimeInterval: 0.25)
         let check = Process()

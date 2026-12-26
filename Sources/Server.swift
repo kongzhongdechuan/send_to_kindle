@@ -45,6 +45,9 @@ final class BookServer {
                 let listener = try NWListener(using: params)
                 self.listener = listener
                 let page = libraryPage(books)
+                let downloads = books.flatMap(\.downloads).reduce(into: [String: Book.Download]()) {
+                    $0[$1.path] = $1
+                }
                 listener.stateUpdateHandler = { [weak self, weak listener] state in
                     guard let self, let listener, self.listener === listener else { return }
                     switch state {
@@ -64,7 +67,7 @@ final class BookServer {
                     }
                     let key = ObjectIdentifier(connection)
                     let client = Transfer(connection, host: "\(address):\(bound.rawValue)",
-                                          books: books, page: page, report: report) { [weak self] in
+                                          downloads: downloads, page: page, report: report) { [weak self] in
                         self?.clients[key] = nil
                     }
                     self.clients[key] = client
@@ -90,7 +93,7 @@ final class BookServer {
 private final class Transfer {
     private let connection: NWConnection
     private let host: String
-    private let books: [Book]
+    private let downloads: [String: Book.Download]
     private let page: Data
     private let report: (BookServer.Event) -> Void
     private let completed: () -> Void
@@ -101,11 +104,11 @@ private final class Transfer {
     private var file: FileHandle?
     private var finished = false
 
-    init(_ connection: NWConnection, host: String, books: [Book], page: Data,
+    init(_ connection: NWConnection, host: String, downloads: [String: Book.Download], page: Data,
          report: @escaping (BookServer.Event) -> Void, completed: @escaping () -> Void) {
         self.connection = connection
         self.host = host
-        self.books = books
+        self.downloads = downloads
         self.page = page
         self.report = report
         self.completed = completed
@@ -163,9 +166,10 @@ private final class Transfer {
         if parts[1] == "/" {
             return reply("200 OK", ["Content-Type: text/html; charset=utf-8"], page, head: head)
         }
-        guard let book = books.first(where: { $0.path == parts[1] }) else {
+        guard let download = downloads[String(parts[1])] else {
             return reply("404 Not Found")
         }
+        let book = download.book
         guard let handle = book.openFile() else {
             return reply("410 Gone", ["Content-Type: text/plain; charset=utf-8"],
                          Data("文件已移动或更改，请在发送设备上重新添加。".utf8), head: head)
@@ -176,7 +180,7 @@ private final class Transfer {
             progress = initial
             report(.transfer(initial))
         }
-        send(headers("200 OK", book.headers, book.size)) { [weak self] in
+        send(headers("200 OK", download.headers, book.size)) { [weak self] in
             if head { self?.finish() } else { self?.stream() }
         }
     }

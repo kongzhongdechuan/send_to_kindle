@@ -62,6 +62,11 @@ class Download(Handler):
         path = self.path.partition('?')[0]
         if path == session.prefix:
             return self.page(session.page)
+        # An AZW alias must resolve to an exact, active AZW3 share. Keep
+        # progress keyed by the original path for both download buttons.
+        legacy = path.endswith('.azw')
+        if legacy:
+            path = path[:-4] + '.azw3'
         item = session.files.get(path)
         if not item:
             return self.reply()
@@ -71,9 +76,10 @@ class Download(Handler):
         except OSError:
             return self.reply()
         with source:
-            self.headers_for(200, MIME[file.suffix[1:]], size)
-            disposition = 'attachment; filename="' + file.name + '"'
-            if re.search(r'iPhone|iPad|Macintosh', self.headers.get('User-Agent', '')):
+            self.headers_for(200, MIME['mobi' if legacy else file.suffix[1:]], size)
+            filename = file.with_suffix('.azw').name if legacy else file.name
+            disposition = 'attachment; filename="' + filename + '"'
+            if not legacy and re.search(r'iPhone|iPad|Macintosh', self.headers.get('User-Agent', '')):
                 disposition += "; filename*=UTF-8''" + quote(name, safe='')
             self.send_header('Content-Disposition', disposition)
             self.end_headers()
@@ -134,9 +140,12 @@ class Session:
     def start(self):
         rows = []
         for path, (name, file, size) in self.files.items():
-            rows.append('<article><h2>%s</h2><a href="%s">下载 %s · %s</a></article>' % (
+            compat = ''
+            if file.suffix == '.azw3':
+                compat = ' <a href="%s.azw">KPW3 兼容下载（.azw）</a>' % path[:-5]
+            rows.append('<article><h2>%s</h2><a href="%s">下载 %s · %s</a>%s</article>' % (
                 html.escape(name.rsplit('.', 1)[0]), path, file.suffix[1:].upper(),
-                '%.1f MB' % (size/1048576) if size >= 1048576 else '%d KB' % ((size+1023)//1024)))
+                '%.1f MB' % (size/1048576) if size >= 1048576 else '%d KB' % ((size+1023)//1024), compat))
         self.page = (HERE/'download.html').read_text().replace('BOOK_COUNT', str(len(rows))).replace('BOOK_ROWS', ''.join(rows))
         self.public = serve(Download, self)
         def monitor(proc, found):

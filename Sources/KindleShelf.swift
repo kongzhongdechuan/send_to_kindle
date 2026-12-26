@@ -171,7 +171,7 @@ struct ShelfView: View {
                 .tint(sharing ? .red : accent).disabled(books.isEmpty)
             }
             Text(preparation != nil ? "在本机转换，保留 EPUB 原文件。停止共享后会清理临时副本。"
-                         : sharing ? "在 Kindle 浏览器打开上方地址，点击下载。确认 Kindle 收到后再停止共享。"
+                         : sharing ? "在 Kindle 浏览器打开上方地址。若提示「文件类型无效」，请点「KPW3 兼容下载」。确认收到后再停止共享。"
                          : "请让 Kindle 和 Mac 连接同一 Wi-Fi。共享期间，同一网络内的其他人也能下载所选书籍。")
                 .foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         }

@@ -21,12 +21,28 @@ struct Book: Identifiable {
     var format: String { url.pathExtension.lowercased() }
     var displaySize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
-    // The URL, MIME type, and attachment name always match the file being sent.
-    var filename: String { "book-\(id.uuidString.prefix(8)).\(format)" }
-    var path: String { "/books/\(id.uuidString)/\(filename)" }
-    var headers: [String] {
-        let mime = format == "mobi" ? "application/x-mobipocket-ebook" : "application/vnd.amazon.mobi8-ebook"
-        return ["Content-Type: \(mime)", "Content-Disposition: attachment; filename=\"\(filename)\""]
+    var path: String { Download(book: self, suffix: format).path }
+
+    // Older Kindle browsers filter downloads by extension. Keep the KF8 bytes
+    // unchanged and offer an AZW attachment alongside the normal AZW3 link.
+    var downloads: [Download] {
+        guard Self.transferFormats.contains(format) else { return [] }
+        let suffixes = format == "azw3" ? ["azw3", "azw"] : [format]
+        return suffixes.map { Download(book: self, suffix: $0) }
+    }
+
+    struct Download {
+        let book: Book
+        let suffix: String
+        private var filename: String { "book-\(book.id.uuidString.prefix(8)).\(suffix)" }
+        var path: String { "/books/\(book.id.uuidString)/\(filename)" }
+        var label: String {
+            suffix == "azw" ? "KPW3 兼容下载（.azw）" : "下载 \(book.downloadLabel) · \(book.displaySize)"
+        }
+        var headers: [String] {
+            let mime = suffix == "azw3" ? "application/vnd.amazon.mobi8-ebook" : "application/x-mobipocket-ebook"
+            return ["Content-Type: \(mime)", "Content-Disposition: attachment; filename=\"\(filename)\""]
+        }
     }
 
     init?(_ url: URL) {
@@ -57,10 +73,8 @@ func libraryPage(_ books: [Book]) -> Data {
         let title = book.title.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
-        return """
-        <div><b>\(title)</b>
-        <a href="\(book.path)">下载 \(book.downloadLabel) · \(book.displaySize)</a></div>
-        """
+        let links = book.downloads.map { "<a href=\"\($0.path)\">\($0.label)</a>" }.joined(separator: "\n")
+        return "<div><b>\(title)</b>\(links)</div>"
     }.joined(separator: "\n")
     // Older Kindle browsers can use this page with scripts and images disabled.
     return Data("""
@@ -72,7 +86,7 @@ func libraryPage(_ books: [Book]) -> Data {
     div{padding:1.1em 0;border-bottom:1px solid;overflow:hidden}
     b{display:block;word-wrap:break-word}
     a{display:inline-block;color:black;text-decoration:none;border:2px solid;
-    font-weight:bold;padding:.5em .75em;border-radius:.3em;margin-top:.7em}
+    font-weight:bold;padding:.5em .75em;border-radius:.3em;margin:.7em .5em 0 0}
     </style></head><body><h1>待下载书籍 · \(books.count)</h1>\(rows)
     </body></html>
     """.utf8)

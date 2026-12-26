@@ -2,23 +2,23 @@
 
 ## Mac 版
 
-**[下载 KindleShelf v1.5.1（Apple 芯片版，含使用说明，1.25 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.1/KindleShelf-1.5.1-AppleSilicon-Guide.zip)**
+**[下载 KindleShelf v1.5.2（Apple 芯片版，含使用说明，1.26 MB）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.5.2/KindleShelf-1.5.2-AppleSilicon-Guide.zip)**
 
 [旧版 v1.3（仅支持 AZW3 和 MOBI）](https://github.com/kongzhongdechuan/send_to_kindle/releases/download/v1.3/KindleShelf-1.3-AppleSilicon-Guide.zip) · [历史版本](https://github.com/kongzhongdechuan/send_to_kindle/releases)
 
-v1.5.1 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后解压，将 `KindleShelf.app` 拖进「应用程序」并双击打开。无需安装开发工具。
+v1.5.2 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后解压，将 `KindleShelf.app` 拖进「应用程序」并双击打开。无需安装开发工具。
 
 应用仅在本地签名，未经 Apple 公证。如果首次打开时 macOS 提示无法验证开发者，请在确认来源可信后参考 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
 
 ## 使用方法
 
-每本书只有一个下载链接。AZW3、MOBI 直接传输原文件。对于无 DRM 的 EPUB，点击「开始共享」后应用会在 Mac 本地逐本转换，Kindle 下载的是 AZW3。原始 EPUB 不会被修改或上传，停止共享或关闭窗口后会清理临时 AZW3。
+AZW3、MOBI 直接传输原文件。对于无 DRM 的 EPUB，点击「开始共享」后应用会在 Mac 本地逐本转换，Kindle 下载的是 AZW3。原始 EPUB 不会被修改或上传，停止共享或关闭窗口后会清理临时 AZW3。
 
 转换器已包含在应用内，使用时无需安装其他软件或访问互联网。复杂排版、字体和图片的呈现可能会有差异。
 
 1. 让 Mac 和 Kindle 连接同一个可信的 Wi-Fi。
 2. 将电子书拖进窗口或按 ⌘O 选择，点击「开始共享」。如有提示，允许本地网络访问和传入连接。
-3. 在 Kindle 浏览器输入窗口显示的完整地址，包括 `http://` 和 `:6789`。如果已打开过书单，请刷新页面，点击对应书籍的下载按钮。
+3. 在 Kindle 浏览器输入窗口显示的完整地址，包括 `http://` 和 `:6789`。如果已打开过书单，请刷新页面。Kindle 2022 青春版继续点「下载 AZW3」。使用 Kindle Paperwhite 3 时，请点「KPW3 兼容下载（.azw）」。每本书只需选一个按钮。MOBI 原书直接点「下载 MOBI」。
 4. 传输时保持 Mac 唤醒，保留原文件。在窗口底部可查看发送进度、百分比和已发送大小。EPUB 按转换后的 AZW3 大小计算。若传输中断，请在 Kindle 上重新点击下载。
 5. Mac 显示 100% 后，Kindle 可能仍在保存文件。确认 Kindle 下载完成后再点击「停止共享」或关闭窗口。
 
@@ -26,6 +26,7 @@ v1.5.1 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后�
 
 ## 排查
 
+- 如果体验版浏览器提示「文件类型无效」，请刷新书单并点「KPW3 兼容下载」。该入口使用 .azw 下载地址和文件名，保留原有 KF8 内容，也适用于 EPUB 转出的 AZW3。若设备仍无法打开，请使用 MOBI 原书或通过 USB 传送 AZW3。
 - 遇到目录直接指向图片、样式地址为空或字体路径超出 EPUB 目录等问题时，应用会修复临时副本并重试。图片链接会保留文字并取消跳转，缺失的字体可能由其他字体替代。
 - 转换器只报告排版警告时，应用会检查生成的 AZW3。通过检查的文件仍可下载。
 - EPUB 转换失败时，书名下会显示原因，其余可用书籍仍可下载。请确认 EPUB 已下载到本机、完整且无 DRM。
@@ -36,7 +37,7 @@ v1.5.1 适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。下载 ZIP 后�
 
 ## 一次性网页分享（跨网络）
 
-在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.1.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
+在 Mac 上[下载并解压项目源码](https://github.com/kongzhongdechuan/send_to_kindle/archive/refs/tags/v1.5.2.zip)，双击 [网页版传书.command](网页版传书.command)，在自动打开的本机网页中添加 MOBI 或 AZW3，点「生成公网链接」，将生成的 HTTPS 地址发给收件人。请勿转发以 `127.0.0.1` 开头的管理地址。下载到 iPhone 的文件不会自动进入 Kindle，想直接传到 Kindle 请用设备自带浏览器打开公网地址。
 
 分享期间请保持 Mac 联网、不合盖，保留终端窗口。书籍临时副本只保存在本机，下载流量经 [localhost.run 免费隧道](https://localhost.run/docs/free-tier) 中转，持链接者都能下载。免费服务可能限速或更换域名，如网页提示地址变化，请重新复制链接。旧款 Kindle 可能无法访问 HTTPS 站点。
 

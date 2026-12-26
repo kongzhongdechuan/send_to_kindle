@@ -52,6 +52,15 @@ with tempfile.TemporaryDirectory() as directory, patch.object(share, 'connect', 
         public = session.public
         page = request(public, session.prefix)[0].decode()
         assert '三体 &lt;1&gt;' in page and '中文 &amp; 空格' in page
+        mobi, azw3 = session.files
+        legacy = azw3.removesuffix('.azw3') + '.azw'
+        assert 'href="%s">KPW3 兼容下载' % legacy in page
+        assert page.count('href=') == 3
+        request(public, mobi.removesuffix('.mobi') + '.azw', expected=404)
+        head, fields = request(public, legacy, 'HEAD')
+        assert not head and fields['Content-Type'] == 'application/x-mobipocket-ebook'
+        assert fields['Content-Disposition'] == 'attachment; filename="%s"' % Path(legacy).name
+        assert int(fields['Content-Length']) == len(samples[1][1])
         for path in ('/', key, key+'status', '/index.html', '/../../README.md', session.prefix+'/'):
             request(public, path, expected=404)
         request(public, key+'add', 'POST', 501, b'book', 'book.mobi')
@@ -76,9 +85,9 @@ with tempfile.TemporaryDirectory() as directory, patch.object(share, 'connect', 
             if index == 1:
                 # Keep two sockets open without consuming their bodies to force backpressure.
                 downloads = []
-                for _ in range(2):
+                for route in (path, legacy):
                     conn = http.client.HTTPConnection('127.0.0.1', public.server_port, timeout=5)
-                    conn.request('GET', path)
+                    conn.request('GET', route)
                     downloads.append((conn, conn.getresponse()))
                 rows = wait_for(index, lambda rows: len(rows) == 2 and all(t['sent'] for t in rows))
                 assert all(t['state'] == 'sending' and t['sent'] < t['total'] == len(content) for t in rows)
@@ -89,10 +98,13 @@ with tempfile.TemporaryDirectory() as directory, patch.object(share, 'connect', 
             assert request(public, path)[0] == content
             expected = [dict(sent=len(content), total=len(content), state='sent')]
             wait_for(index, lambda rows: rows == expected)
+        assert request(public, legacy)[0] == samples[1][1]
+        wait_for(1, lambda rows: rows == expected)
         print('PASS: concurrent progress, HEAD ignored, cancellation, retry and completion')
         session.deadline = time.time() - 1
         request(public, session.prefix, expected=404)
         request(public, path, expected=404)
+        request(public, legacy, expected=404)
         old = session.prefix
         assert json.loads(request(admin, key+'stop', 'POST')[0])['transfers'] == []
         assert not session.transfers
